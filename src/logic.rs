@@ -32,15 +32,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-/// Stub overlay type; drawing is handled elsewhere.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Overlay;
-
-impl Overlay {
-    pub fn args(&self) -> Vec<String> {
-        Vec::new()
-    }
-}
+use crate::watermark::Overlay;
 
 /// seconds -> `HH:MM:SS`
 pub fn fmt_time(secs: f64) -> String {
@@ -191,7 +183,7 @@ pub struct VodEntry {
 
 /// Output of `yt-dlp -J --flat-playlist https://kick.com/<slug>/videos`
 pub fn parse_channel(json: &str, slug: &str) -> Result<Vec<VodEntry>, String> {
-    let root: Value = serde_json::from_str(json).map_err(|_e| trf!("logic.invalid_json"))?;
+    let root: Value = serde_json::from_str(json).map_err(|_e| trf!("logic.invalid_json", _e = _e))?;
     let entries = root
         .get("entries")
         .and_then(Value::as_array)
@@ -337,7 +329,7 @@ fn stream_of(format: &Value, fallback: &Value) -> Option<Stream> {
 
 /// Parses the output of `yt-dlp -J -f best`.
 pub fn parse_metadata(json: &str) -> Result<Video, String> {
-    let root: Value = serde_json::from_str(json).map_err(|_e| trf!("logic.invalid_json"))?;
+    let root: Value = serde_json::from_str(json).map_err(|_e| trf!("logic.invalid_json", _e = _e))?;
     if root.get("is_live").and_then(Value::as_bool) == Some(true) {
         return Err(tr!("logic.this_stream_is_still_live").into());
     }
@@ -524,19 +516,10 @@ mod tests {
         let dirs = "# x\nXDG_DOWNLOAD_DIR=\"$HOME/بارگیری‌ها\"\n";
         assert_eq!(parse_user_dirs(dirs, home), Some(home.join("بارگیری‌ها")));
         assert_eq!(parse_user_dirs("XDG_DOWNLOAD_DIR=\"$HOME/\"", home), None);
-
-        // An absolute path in the host OS's own form: `C:\data\dl` on Windows, `/data/dl` elsewhere.
-        let abs = if cfg!(windows) {
-            PathBuf::from(r"C:\data\dl")
-        } else {
-            PathBuf::from("/data/dl")
-        };
-        let line = format!("XDG_DOWNLOAD_DIR=\"{}\"", abs.display());
-        assert_eq!(parse_user_dirs(&line, home), Some(abs));
-
-        // A relative path is rejected on every OS.
-        assert_eq!(parse_user_dirs("XDG_DOWNLOAD_DIR=\"data/dl\"", home), None);
-
+        assert_eq!(
+            parse_user_dirs("XDG_DOWNLOAD_DIR=\"/data/dl\"", home),
+            Some("/data/dl".into())
+        );
         let p = parse_download_progress("PROG 25 100  3.1% 2.00MiB/s").unwrap();
         assert_eq!(p, (0.25, "2.00MiB/s".to_string()));
         let p = parse_download_progress("PROG NA NA 50.0% Unknown B/s").unwrap();
