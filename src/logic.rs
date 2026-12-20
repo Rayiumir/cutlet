@@ -183,7 +183,8 @@ pub struct VodEntry {
 
 /// Output of `yt-dlp -J --flat-playlist https://kick.com/<slug>/videos`
 pub fn parse_channel(json: &str, slug: &str) -> Result<Vec<VodEntry>, String> {
-    let root: Value = serde_json::from_str(json).map_err(|_e| trf!("logic.invalid_json", _e = _e))?;
+    let root: Value =
+        serde_json::from_str(json).map_err(|_e| trf!("logic.invalid_json", _e = _e))?;
     let entries = root
         .get("entries")
         .and_then(Value::as_array)
@@ -329,7 +330,8 @@ fn stream_of(format: &Value, fallback: &Value) -> Option<Stream> {
 
 /// Parses the output of `yt-dlp -J -f best`.
 pub fn parse_metadata(json: &str) -> Result<Video, String> {
-    let root: Value = serde_json::from_str(json).map_err(|_e| trf!("logic.invalid_json", _e = _e))?;
+    let root: Value =
+        serde_json::from_str(json).map_err(|_e| trf!("logic.invalid_json", _e = _e))?;
     if root.get("is_live").and_then(Value::as_bool) == Some(true) {
         return Err(tr!("logic.this_stream_is_still_live").into());
     }
