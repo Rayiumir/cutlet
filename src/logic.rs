@@ -523,6 +523,12 @@ mod tests {
         let dirs = "# x\nXDG_DOWNLOAD_DIR=\"$HOME/بارگیری‌ها\"\n";
         assert_eq!(parse_user_dirs(dirs, home), Some(home.join("بارگیری‌ها")));
         assert_eq!(parse_user_dirs("XDG_DOWNLOAD_DIR=\"$HOME/\"", home), None);
+        #[cfg(target_os = "windows")]
+        assert_eq!(
+            parse_user_dirs("XDG_DOWNLOAD_DIR=\"C:\\data\\dl\"", home),
+            Some("C:\\data\\dl".into())
+        );
+        #[cfg(not(target_os = "windows"))]
         assert_eq!(
             parse_user_dirs("XDG_DOWNLOAD_DIR=\"/data/dl\"", home),
             Some("/data/dl".into())
