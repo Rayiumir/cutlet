@@ -1,4 +1,5 @@
 //! The app's pure logic (no UI and no process execution) so it can be fully tested.
+#![allow(dead_code)]
 
 macro_rules! tr {
     ("logic.today") => {
@@ -517,7 +518,7 @@ mod tests {
         assert_eq!(age(0, 3 * 86_400 + 5), "3 days ago");
     }
 
-        #[test]
+    #[test]
     fn user_dirs_and_download_progress() {
         let home = Path::new("/home/u");
         let dirs = "# x\nXDG_DOWNLOAD_DIR=\"$HOME/بارگیری‌ها\"\n";
