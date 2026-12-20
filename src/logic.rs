@@ -1,4 +1,5 @@
 //! The app's pure logic (no UI and no process execution) so it can be fully tested.
+#![allow(dead_code)]
 
 macro_rules! tr {
     ("logic.today") => {
@@ -523,10 +524,19 @@ mod tests {
         let dirs = "# x\nXDG_DOWNLOAD_DIR=\"$HOME/بارگیری‌ها\"\n";
         assert_eq!(parse_user_dirs(dirs, home), Some(home.join("بارگیری‌ها")));
         assert_eq!(parse_user_dirs("XDG_DOWNLOAD_DIR=\"$HOME/\"", home), None);
-        assert_eq!(
-            parse_user_dirs("XDG_DOWNLOAD_DIR=\"/data/dl\"", home),
-            Some("/data/dl".into())
-        );
+
+        // An absolute path in the host OS's own form: `C:\data\dl` on Windows, `/data/dl` elsewhere.
+        let abs = if cfg!(windows) {
+            PathBuf::from(r"C:\data\dl")
+        } else {
+            PathBuf::from("/data/dl")
+        };
+        let line = format!("XDG_DOWNLOAD_DIR=\"{}\"", abs.display());
+        assert_eq!(parse_user_dirs(&line, home), Some(abs));
+
+        // A relative path is rejected on every OS.
+        assert_eq!(parse_user_dirs("XDG_DOWNLOAD_DIR=\"data/dl\"", home), None);
+
         let p = parse_download_progress("PROG 25 100  3.1% 2.00MiB/s").unwrap();
         assert_eq!(p, (0.25, "2.00MiB/s".to_string()));
         let p = parse_download_progress("PROG NA NA 50.0% Unknown B/s").unwrap();
