@@ -1,7 +1,6 @@
-//! پخش داخل برنامه: یک ffmpeg تصویر را به‌صورت فریم خام (stdout) و صدا را به‌صورت WAV
-//! (سوکت محلی) می‌دهد؛ فریم‌ها در خود پنجره نشان داده می‌شوند و صدا را `ffplay -nodisp` پخش می‌کند.
-//! توقف یعنی بستن هر دو پروسه؛ ادامه یعنی شروع دوباره از همان زمان.
-
+//! In-app playback: one ffmpeg provides the picture as raw frames (stdout) and the audio as WAV
+//! (local socket); the frames are shown in the window itself and the audio is played by `ffplay -nodisp`.
+//! Stopping means closing both processes; resuming means starting again from the same time.
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::{Child, ChildStdin, Stdio};
@@ -15,7 +14,7 @@ use crate::jobs::{PREVIEW_H, PREVIEW_W, command, last_line, spawn_error, tool};
 use crate::logic::{self, Stream};
 
 const FPS: u32 = 30;
-/// پیام ffmpeg وقتی خروجیِ صدا هیچ جریانی ندارد.
+/// ffmpeg's message when the audio output has no streams.
 const NO_STREAM: &str = "does not contain any stream";
 
 #[derive(Default)]
@@ -33,7 +32,7 @@ impl Shared {
         self.children.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// پروسه را برای توقف ثبت می‌کند؛ اگر توقف زودتر رسیده باشد همان‌جا بسته می‌شود.
+    /// Registers the process for stopping; if the stop arrived earlier, it is closed right there.
     fn adopt(&self, mut child: Child) {
         let mut children = self.children();
         if self.stopped() {
@@ -50,7 +49,7 @@ impl Shared {
     }
 }
 
-/// دسته‌ی یک پخش در جریان؛ با drop شدن متوقف می‌شود.
+/// Handle of a playback in progress; it stops when dropped.
 pub struct Playback(Arc<Shared>);
 
 impl Drop for Playback {
@@ -63,13 +62,13 @@ impl Drop for Playback {
 pub struct Request {
     pub stream: Stream,
     pub from: f64,
-    /// `None` یعنی تا آخر ویدیو.
+    /// `None` means until the end of the video.
     pub length: Option<f64>,
     pub proxy: Option<String>,
 }
 
-/// `on_time` زمان فعلی ویدیو را می‌دهد. `on_end` فقط وقتی صدا زده می‌شود که پخش خودش
-/// تمام شود یا خطا بدهد، نه وقتی کاربر متوقفش کند.
+/// `on_time` provides the video's current time. `on_end` is called only when playback itself
+/// finishes or fails, not when the user stops it.
 pub fn start(
     request: Request,
     pixels: Pixels,
@@ -81,7 +80,7 @@ pub fn start(
     std::thread::spawn(move || {
         let mut on_time = on_time;
         let mut result = run(&worker, &request, &pixels, &mut on_time, true);
-        // ویدیوی بدون صدا: خروجی صوتی خالی می‌ماند و ffmpeg اصلاً شروع نمی‌کند.
+        // Video without audio: the audio output stays empty and ffmpeg doesn't start at all.
         if matches!(&result, Err(e) if e == NO_STREAM) {
             result = run(&worker, &request, &pixels, &mut on_time, false);
         }
@@ -139,7 +138,7 @@ fn run(
     let result = show_video(shared, cmd, &bin, request.from, pixels, on_time);
     finished.store(true, Ordering::SeqCst);
     if let Some(audio) = audio {
-        // صدا بافر دارد؛ صبر می‌کنیم تا آخرش پخش شود (توقف کاربر آن را می‌بُرد).
+        // The audio is buffered; we wait for it to finish playing (a user stop cuts it short).
         let _ = audio.join();
     }
     result
@@ -175,7 +174,7 @@ fn show_video(
     while !shared.stopped() && video.read_exact(&mut frame).is_ok() {
         let now = Instant::now();
         let mut at = due.unwrap_or(now);
-        // بعد از مکث شبکه، ساعت از نو تنظیم می‌شود تا فریم‌ها پشت‌سرهم رد نشوند.
+        // After a network pause the clock is reset so frames don't rush through back to back.
         if now > at + Duration::from_millis(250) {
             at = now;
         }
@@ -196,7 +195,7 @@ fn show_video(
         on_time(from + f64::from(count) / f64::from(FPS));
         Ok(())
     } else {
-        // دلیل اصلی همیشه در خط آخر نیست.
+        // The root cause is not always on the last line.
         let all = String::from_utf8_lossy(&stderr);
         Err(match all.contains(NO_STREAM) {
             true => NO_STREAM.to_owned(),
@@ -205,8 +204,8 @@ fn show_video(
     }
 }
 
-/// WAV را از ffmpeg می‌گیرد و به ffplay می‌دهد. اگر پخش صدا ممکن نباشد، داده فقط
-/// خالی می‌شود تا ffmpeg (و در نتیجه تصویر) متوقف نماند.
+/// Takes the WAV from ffmpeg and hands it to ffplay. If audio playback isn't possible, the data is only
+/// drained so that ffmpeg (and with it the picture) doesn't stall.
 fn play_audio(shared: &Shared, listener: &TcpListener, finished: &AtomicBool) {
     let Some(mut socket) = accept(shared, listener, finished) else {
         return;
@@ -239,7 +238,7 @@ fn play_audio(shared: &Shared, listener: &TcpListener, finished: &AtomicBool) {
 fn accept(shared: &Shared, listener: &TcpListener, finished: &AtomicBool) -> Option<TcpStream> {
     listener.set_nonblocking(true).ok()?;
     while !shared.stopped() {
-        // پیش از accept خوانده می‌شود تا اتصالی که تازه رسیده از دست نرود.
+        // Read before accept so a connection that has just arrived isn't missed.
         let done = finished.load(Ordering::SeqCst);
         match listener.accept() {
             Ok((socket, _)) => {
@@ -276,7 +275,7 @@ mod tests {
     use super::*;
     use std::sync::mpsc;
 
-    /// `cargo test -- --ignored playback` (نیاز به ffmpeg، ffplay و libx264)
+    /// `cargo test -- --ignored playback` (requires ffmpeg, ffplay and libx264)
     #[test]
     #[ignore]
     fn playback_runs_in_real_time_and_stops_on_demand() {
@@ -339,7 +338,7 @@ mod tests {
             let stopping = Instant::now();
             drop(playing);
             assert!(stopping.elapsed() < Duration::from_secs(1));
-            // متوقف‌شده: on_end صدا زده نمی‌شود.
+            // Stopped: on_end is not called.
             assert!(rx.recv_timeout(Duration::from_secs(3)).is_err());
         }
         std::fs::remove_dir_all(dir).unwrap();

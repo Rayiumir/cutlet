@@ -1,4 +1,4 @@
-//! اجرای yt-dlp و ffmpeg. همه‌ی توابع مسدودکننده‌اند و بیرون از ترد UI صدا زده می‌شوند.
+//! Running yt-dlp and ffmpeg. All functions are blocking and are called off the UI thread.
 
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -18,8 +18,8 @@ pub(crate) fn tool(env: &str, default: &str) -> String {
     std::env::var(env).unwrap_or_else(|_| default.into())
 }
 
-/// ساخت دستور با پروکسی. از راه متغیر محیطی داده می‌شود تا برای yt-dlp و ابزارهای
-/// ffmpeg (شامل playlist و segmentهای HLS) یکسان عمل کند.
+/// Builds the command with the proxy. It is passed through an environment variable so that yt-dlp and
+/// the ffmpeg tools (including playlists and HLS segments) behave the same.
 pub(crate) fn command(bin: &str, proxy: Option<&str>) -> Command {
     let mut cmd = Command::new(bin);
     if let Some(proxy) = proxy {
@@ -54,14 +54,14 @@ pub(crate) fn last_line(bytes: &[u8]) -> String {
         .to_owned()
 }
 
-/// لینک مستقیم HLS به yt-dlp نیاز ندارد.
+/// A direct HLS link doesn't need yt-dlp.
 pub fn needs_ytdlp(url: &str) -> bool {
     let hls = url.split('?').next().is_some_and(|u| u.ends_with(".m3u8"));
     url.contains("kick.com/") && !hls
 }
 
 pub fn load(url: &str, proxy: Option<&str>, ytdlp: &Path) -> Result<Video, String> {
-    // مدت لینک مستقیم را ffprobe می‌دهد.
+    // ffprobe provides the duration of a direct link.
     if !needs_ytdlp(url) {
         return load_direct(url, proxy);
     }
@@ -90,8 +90,8 @@ pub fn load(url: &str, proxy: Option<&str>, ytdlp: &Path) -> Result<Video, Strin
     logic::parse_metadata(&String::from_utf8_lossy(&out.stdout))
 }
 
-/// ویدیوهای ذخیره‌شده‌ی کانال. API رسمی Kick چنین فهرستی ندارد؛ yt-dlp از همان
-/// API سایت استفاده می‌کند.
+/// A channel's saved videos. Kick's official API has no such list; yt-dlp uses the same
+/// API as the website itself.
 pub fn list_videos(slug: &str, proxy: Option<&str>, ytdlp: &Path) -> Result<Vec<VodEntry>, String> {
     let bin = ytdlp.to_string_lossy().into_owned();
     let mut cmd = command(&bin, proxy);
@@ -150,7 +150,7 @@ fn load_direct(url: &str, proxy: Option<&str>) -> Result<Video, String> {
     })
 }
 
-/// یک فریم RGBA از زمان `at`.
+/// An RGBA frame at time `at`.
 pub fn frame(stream: &Stream, at: f64, proxy: Option<&str>) -> Result<Vec<u8>, String> {
     let bin = tool("FFMPEG", "ffmpeg");
     let scale = format!(
@@ -182,7 +182,7 @@ pub fn frame(stream: &Stream, at: f64, proxy: Option<&str>) -> Result<Vec<u8>, S
     }
 }
 
-/// ویدیوی روی دیسک برای ویرایشگر آفلاین.
+/// A video on disk for the offline editor.
 pub fn open_local(path: &Path) -> Result<Video, String> {
     if !path.is_file() {
         return Err(tr!("jobs.file_not_found").into());
@@ -196,8 +196,8 @@ pub fn open_local(path: &Path) -> Result<Video, String> {
     Ok(video)
 }
 
-/// ابعاد تصویر آن‌گونه که نمایش داده می‌شود (ffmpeg ویدیوی چرخیده‌ی موبایل را
-/// خودش می‌چرخاند).
+/// Image dimensions as displayed (ffmpeg applies the rotation of a rotated phone video
+/// by itself).
 fn dimensions(path: &str) -> Option<(u32, u32)> {
     let out = command(&tool("FFPROBE", "ffprobe"), None)
         .args(["-v", "error", "-select_streams", "v:0"])
@@ -222,8 +222,8 @@ fn dimensions(path: &str) -> Option<(u32, u32)> {
     Some(if sideways { (size.1, size.0) } else { size })
 }
 
-/// دانلود کامل با yt-dlp: چند قطعه‌ی همزمان و ادامه از جای قبلی.
-/// `target` مسیر نهایی `.mp4` است.
+/// Full download with yt-dlp: several concurrent fragments and resuming from where it left off.
+/// `target` is the final `.mp4` path.
 pub fn download(
     url: &str,
     target: &Path,
@@ -249,14 +249,14 @@ pub fn download(
         .args(["-f", "best", "--remux-video", "mp4"])
         .arg("-P")
         .arg(dir)
-        // `%` در عنوان نباید قالب yt-dlp حساب شود.
+        // A `%` in a title must not be treated as a yt-dlp template.
         .args(["-o", &format!("{}.%(ext)s", stem.replace('%', "%%"))])
         .arg("--")
         .arg(url)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    // yt-dlp مستقل و ffmpeg پروسه‌ی فرزند دارند؛ لغو باید کل گروه را ببندد.
+    // The standalone yt-dlp and ffmpeg both have child processes; cancelling must kill the whole group.
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
     let mut child = cmd.spawn().map_err(|e| spawn_error(&bin, e))?;
@@ -275,7 +275,7 @@ pub fn download(
             }
         }
     });
-    // لغو حتی وقتی شبکه گیر کرده و خطی نمی‌رسد هم باید کار کند.
+    // Cancelling must work even when the network is stuck and no output arrives.
     loop {
         if cancel.load(Ordering::Relaxed) {
             kill_tree(&mut child);
@@ -331,7 +331,7 @@ pub struct ClipRequest {
     pub watermark: Option<Overlay>,
 }
 
-/// کلیپ را در فایل موقت `.part` می‌سازد و فقط در صورت موفقیت نام نهایی می‌دهد.
+/// Builds the clip into a temporary `.part` file and gives it its final name only on success.
 pub fn export(
     req: &ClipRequest,
     cancel: &Arc<AtomicBool>,
@@ -377,7 +377,7 @@ fn run_ffmpeg(
         .spawn()
         .map_err(|e| spawn_error(&bin, e))?;
 
-    // stderr جداگانه خالی می‌شود تا پر شدن بافر، ffmpeg را متوقف نکند.
+    // stderr is drained separately so a full buffer doesn't stall ffmpeg.
     let mut stderr = child.stderr.take().expect("piped");
     let errors = std::thread::spawn(move || {
         let mut buf = Vec::new();
@@ -409,7 +409,7 @@ fn run_ffmpeg(
 mod tests {
     use super::*;
 
-    /// تست انتها به انتها روی یک HLS محلی: `cargo test -- --ignored` (نیاز به ffmpeg و libx264).
+    /// End-to-end test on a local HLS: `cargo test -- --ignored` (requires ffmpeg and libx264).
     #[test]
     #[ignore]
     fn exports_a_clip_and_a_frame_from_local_hls() {
@@ -469,7 +469,7 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// خروجی واقعی با واترمارک متنی (فارسی، با نویسه‌های خاص) و تصویری.
+    /// Real output with a text watermark (Persian, with special characters) and an image watermark.
     #[test]
     #[ignore]
     fn exports_with_watermarks() {
@@ -500,7 +500,7 @@ mod tests {
             ],
             "logo [v1], test's.png",
         );
-        // مسیر با نویسه‌هایی که در گراف فیلتر معنی دارند
+        // A path with characters that are meaningful in the filter graph
         let cache = dir.join("c:a'c,he [x];");
         let text = Watermark {
             kind: Kind::Text,

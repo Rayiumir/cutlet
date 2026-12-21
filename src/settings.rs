@@ -1,4 +1,4 @@
-//! تنظیمات برنامه، ذخیره‌شده در `<config>/kick-clipper/settings.json`.
+//! App settings, stored in `<config>/cutlet/settings.json`.
 
 use std::path::{Path, PathBuf};
 
@@ -13,9 +13,9 @@ pub struct Settings {
     pub proxy: String,
     pub download_dir: PathBuf,
     pub clip_dir: PathBuf,
-    /// برش دقیق (انکود مجدد) به‌جای برش سریع
+    /// Exact cut (re-encoding) instead of a fast cut
     pub exact: bool,
-    /// زبان رابط؛ پیش‌فرض انگلیسی
+    /// Interface language; defaults to English
     pub language: Lang,
     pub watermark: Watermark,
 }
@@ -34,7 +34,7 @@ fn config_root() -> PathBuf {
         .unwrap_or_else(|| home().join(".config"))
 }
 
-/// پوشه‌ی Downloads کاربر.
+/// The user's Downloads folder.
 fn downloads() -> PathBuf {
     let home = home();
     std::fs::read_to_string(config_root().join("user-dirs.dirs"))
@@ -57,7 +57,7 @@ impl Default for Settings {
     }
 }
 
-/// فایل‌های کمکی (قلم و متن واترمارک)، در پوشه‌ی خصوصی کاربر.
+/// Helper files (font and watermark text), in the user's private folder.
 pub fn cache_dir() -> PathBuf {
     config_root().join("kick-clipper").join("cache")
 }
@@ -72,7 +72,7 @@ impl Settings {
             Ok(text) => Self::from_json(&text, Self::default()),
             Err(_) => {
                 let mut settings = Self::default();
-                // پروکسی ذخیره‌شده‌ی نسخه‌ی قبلی
+                // Saved proxy from the previous version
                 if let Ok(old) = std::fs::read_to_string(file().with_file_name("proxy")) {
                     settings.proxy = old.trim().to_owned();
                 }
@@ -81,7 +81,7 @@ impl Settings {
         }
     }
 
-    /// مقدارهای نبوده یا خراب، پیش‌فرض می‌مانند.
+    /// Missing or corrupt values stay at the default.
     fn from_json(text: &str, mut settings: Self) -> Self {
         let Ok(value) = serde_json::from_str::<Value>(text) else {
             return settings;
