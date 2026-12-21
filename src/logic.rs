@@ -95,10 +95,7 @@ pub fn parse_user_dirs(content: &str, home: &Path) -> Option<PathBuf> {
         Some(rest) => Some(rest.trim_start_matches('/'))
             .filter(|rest| !rest.is_empty())
             .map(|rest| home.join(rest)),
-        None => {
-            let p = PathBuf::from(value);
-            (value.starts_with('/') || p.is_absolute()).then_some(p)
-        }
+        None => Some(PathBuf::from(value)).filter(|p| p.is_absolute() || p.starts_with("/")),
     }
 }
 
