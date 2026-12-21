@@ -1,5 +1,5 @@
-//! نسخه‌ی مستقل yt-dlp (بدون پایتون و pipx) که خود برنامه دانلود و نگه می‌دارد.
-//! همه‌ی توابع مسدودکننده‌اند و بیرون از ترد UI صدا زده می‌شوند.
+//! A standalone build of yt-dlp (without Python and pipx) that the app downloads and keeps itself.
+//! All functions are blocking and are called off the UI thread.
 
 use std::fs::{self, File};
 use std::io::{Read, Write};
@@ -12,10 +12,10 @@ use sha2::{Digest, Sha256};
 const RELEASE: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download";
 const MAX_BYTES: u64 = 200 * 1024 * 1024;
 
-/// در هر لحظه فقط یک دانلود.
+/// Only one download at a time.
 static DOWNLOAD: Mutex<()> = Mutex::new(());
 
-/// نام فایل رسمی هر سیستم‌عامل در صفحه‌ی release.
+/// The official filename for each operating system on the release page.
 fn asset() -> Result<&'static str, String> {
     match (std::env::consts::OS, std::env::consts::ARCH) {
         ("linux", "x86_64") => Ok("yt-dlp_linux"),
@@ -38,8 +38,8 @@ fn file_name() -> &'static str {
     }
 }
 
-/// پوشه‌ی `tools` کنار فایل اجرایی برنامه؛ اگر آنجا قابل نوشتن نباشد
-/// (مثلا نصب در `/usr/bin`)، پوشه‌ی داده‌ی کاربر.
+/// The `tools` folder next to the app's executable; if it isn't writable there
+/// (e.g. installed in `/usr/bin`), the user's data folder.
 fn candidates() -> Vec<PathBuf> {
     let beside = std::env::current_exe()
         .ok()
@@ -58,12 +58,12 @@ fn installed_in(dirs: &[PathBuf]) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-/// نسخه‌ی دانلودشده، اگر هست.
+/// The downloaded version, if there is one.
 pub fn installed() -> Option<PathBuf> {
     installed_in(&candidates())
 }
 
-/// مسیر yt-dlp برای اجرا: متغیر `YTDLP`، سپس نسخه‌ی موجود، وگرنه دانلود.
+/// The yt-dlp path to run: the `YTDLP` variable, then an existing build, otherwise download.
 pub fn ensure(proxy: Option<&str>, progress: impl FnMut(u8)) -> Result<PathBuf, String> {
     if let Some(path) = std::env::var_os("YTDLP") {
         return Ok(path.into());
@@ -75,7 +75,7 @@ pub fn ensure(proxy: Option<&str>, progress: impl FnMut(u8)) -> Result<PathBuf, 
     }
 }
 
-/// دانلود آخرین نسخه، حتی اگر نسخه‌ای موجود باشد.
+/// Downloads the latest version, even if a version already exists.
 pub fn update(proxy: Option<&str>, progress: impl FnMut(u8)) -> Result<PathBuf, String> {
     let _guard = DOWNLOAD.lock().unwrap_or_else(|e| e.into_inner());
     download(proxy, progress)
@@ -93,9 +93,9 @@ fn writable_dir() -> Result<PathBuf, String> {
         .ok_or_else(|| tr!("ytdlp.no_writable_folder_found_to").into())
 }
 
-/// پروکسی فیلد برنامه، وگرنه متغیرهای محیطی سیستم (پیش‌فرض ureq).
+/// The app's proxy field, otherwise the system environment variables (ureq's default).
 fn agent(proxy: Option<&str>) -> Result<ureq::Agent, String> {
-    // گواهی‌های خود سیستم‌عامل، مثل curl و مرورگر.
+    // The operating system's own certificates, like curl and the browser.
     let tls = ureq::tls::TlsConfig::builder()
         .root_certs(ureq::tls::RootCerts::PlatformVerifier)
         .build();
@@ -115,7 +115,7 @@ fn network_error(e: ureq::Error) -> String {
     trf!("ytdlp.could_not_download_yt_dlp", e = e)
 }
 
-/// خط `<sha256>  <name>` از فایل `SHA2-256SUMS`
+/// A `<sha256>  <name>` line from the `SHA2-256SUMS` file
 fn expected_hash<'a>(sums: &'a str, name: &str) -> Option<&'a str> {
     sums.lines().find_map(|line| {
         let (hash, file) = line.split_once(char::is_whitespace)?;
@@ -156,7 +156,7 @@ fn download(proxy: Option<&str>, mut progress: impl FnMut(u8)) -> Result<PathBuf
     result.map(|()| target)
 }
 
-/// فایل را می‌نویسد و فقط اگر SHA-256 درست باشد موفق است.
+/// Writes the file and succeeds only if the SHA-256 is correct.
 fn save_verified(
     mut reader: impl Read,
     path: &Path,
@@ -221,14 +221,14 @@ mod tests {
     #[test]
     fn rejects_a_wrong_checksum() {
         let path = std::env::temp_dir().join(format!("kc-sum-{}", std::process::id()));
-        // SHA-256 رشته‌ی "abc"
+        // SHA-256 of the string "abc"
         let abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         assert!(save_verified(&b"abc"[..], &path, abc, Some(3), &mut |_| {}).is_ok());
         assert!(save_verified(&b"abd"[..], &path, abc, None, &mut |_| {}).is_err());
         fs::remove_file(path).unwrap();
     }
 
-    /// دانلود واقعی از GitHub: `cargo test -- --ignored downloads`
+    /// Real download from GitHub: `cargo test -- --ignored downloads`
     #[test]
     #[ignore]
     fn downloads_the_real_release() {
