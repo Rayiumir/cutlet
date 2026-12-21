@@ -1,4 +1,4 @@
-//! App settings, stored in `<config>/cutlet/settings.json`.
+//! تنظیمات برنامه، ذخیره‌شده در `<config>/kick-clipper/settings.json`.
 
 use std::path::{Path, PathBuf};
 
@@ -13,9 +13,9 @@ pub struct Settings {
     pub proxy: String,
     pub download_dir: PathBuf,
     pub clip_dir: PathBuf,
-    /// Exact cut (re-encoding) instead of a fast cut
+    /// برش دقیق (انکود مجدد) به‌جای برش سریع
     pub exact: bool,
-    /// Interface language; defaults to English
+    /// زبان رابط؛ پیش‌فرض انگلیسی
     pub language: Lang,
     pub watermark: Watermark,
 }
@@ -34,7 +34,7 @@ fn config_root() -> PathBuf {
         .unwrap_or_else(|| home().join(".config"))
 }
 
-/// The user's Downloads folder.
+/// پوشه‌ی Downloads کاربر.
 fn downloads() -> PathBuf {
     let home = home();
     std::fs::read_to_string(config_root().join("user-dirs.dirs"))
@@ -45,7 +45,7 @@ fn downloads() -> PathBuf {
 
 impl Default for Settings {
     fn default() -> Self {
-        let download_dir = downloads().join("Cutlet");
+        let download_dir = downloads().join("KickClipper");
         Settings {
             proxy: String::new(),
             clip_dir: download_dir.join("Clips"),
@@ -57,13 +57,13 @@ impl Default for Settings {
     }
 }
 
-/// Helper files (font and watermark text), in the user's private folder.
+/// فایل‌های کمکی (قلم و متن واترمارک)، در پوشه‌ی خصوصی کاربر.
 pub fn cache_dir() -> PathBuf {
-    config_root().join("cutlet").join("cache")
+    config_root().join("kick-clipper").join("cache")
 }
 
 fn file() -> PathBuf {
-    config_root().join("cutlet").join("settings.json")
+    config_root().join("kick-clipper").join("settings.json")
 }
 
 impl Settings {
@@ -72,7 +72,7 @@ impl Settings {
             Ok(text) => Self::from_json(&text, Self::default()),
             Err(_) => {
                 let mut settings = Self::default();
-                // Saved proxy from the previous version
+                // پروکسی ذخیره‌شده‌ی نسخه‌ی قبلی
                 if let Ok(old) = std::fs::read_to_string(file().with_file_name("proxy")) {
                     settings.proxy = old.trim().to_owned();
                 }
@@ -81,7 +81,7 @@ impl Settings {
         }
     }
 
-    /// Missing or corrupt values stay at the default.
+    /// مقدارهای نبوده یا خراب، پیش‌فرض می‌مانند.
     fn from_json(text: &str, mut settings: Self) -> Self {
         let Ok(value) = serde_json::from_str::<Value>(text) else {
             return settings;
