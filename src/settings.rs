@@ -45,7 +45,7 @@ fn downloads() -> PathBuf {
 
 impl Default for Settings {
     fn default() -> Self {
-        let download_dir = downloads().join("KickClipper");
+        let download_dir = downloads().join("Cutlet");
         Settings {
             proxy: String::new(),
             clip_dir: download_dir.join("Clips"),
@@ -59,11 +59,11 @@ impl Default for Settings {
 
 /// Helper files (font and watermark text), in the user's private folder.
 pub fn cache_dir() -> PathBuf {
-    config_root().join("kick-clipper").join("cache")
+    config_root().join("cutlet").join("cache")
 }
 
 fn file() -> PathBuf {
-    config_root().join("kick-clipper").join("settings.json")
+    config_root().join("cutlet").join("settings.json")
 }
 
 impl Settings {

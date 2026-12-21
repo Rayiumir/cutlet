@@ -48,7 +48,7 @@ fn candidates() -> Vec<PathBuf> {
         .or_else(|| std::env::var_os("LOCALAPPDATA"))
         .map(PathBuf::from)
         .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/share")))
-        .map(|dir| dir.join("kick-clipper"));
+        .map(|dir| dir.join("cutlet"));
     beside.into_iter().chain(data).collect()
 }
 
