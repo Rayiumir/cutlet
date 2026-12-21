@@ -1,38 +1,29 @@
 //! The app's pure logic (no UI and no process execution) so it can be fully tested.
 #![allow(dead_code)]
 
-macro_rules! tr {
-    ("logic.today") => {
-        "today"
-    };
-    ("logic.yesterday") => {
-        "yesterday"
-    };
-    ("logic.untitled") => {
-        "Untitled"
-    };
-    ($key:expr) => {
-        $key
-    };
-}
-
-macro_rules! trf {
-    ("logic.days_ago", days = $days:expr) => {
-        format!("{} days ago", $days)
-    };
-    ($key:expr) => {
-        $key.to_string()
-    };
-    ($key:expr, $($rest:tt)*) => {
-        $key.to_string()
-    };
-}
-
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
 use crate::watermark::Overlay;
+
+macro_rules! tr {
+    ($key:literal) => {
+        $key
+    };
+}
+
+macro_rules! trf {
+    ($pattern:literal, $($name:ident = $value:expr),* $(,)?) => {
+        {
+            let mut s = $pattern.to_owned();
+            $(
+                s = s.replace(&format!("{{{}}}", stringify!($name)), &$value.to_string());
+            )*
+            s
+        }
+    };
+}
 
 /// seconds -> `HH:MM:SS`
 pub fn fmt_time(secs: f64) -> String {
@@ -186,8 +177,7 @@ pub struct VodEntry {
 
 /// Output of `yt-dlp -J --flat-playlist https://kick.com/<slug>/videos`
 pub fn parse_channel(json: &str, slug: &str) -> Result<Vec<VodEntry>, String> {
-    let root: Value =
-        serde_json::from_str(json).map_err(|_e| trf!("logic.invalid_json", _e = _e))?;
+    let root: Value = serde_json::from_str(json).map_err(|e| trf!("logic.invalid_json", e = e))?;
     let entries = root
         .get("entries")
         .and_then(Value::as_array)
@@ -223,7 +213,7 @@ pub fn age(timestamp: i64, now: i64) -> String {
     match (now - timestamp).max(0) / 86_400 {
         0 => tr!("logic.today").into(),
         1 => tr!("logic.yesterday").into(),
-        days => trf!("logic.days_ago", days = days),
+        days => trf!("{days} days ago", days = days),
     }
 }
 
@@ -333,8 +323,7 @@ fn stream_of(format: &Value, fallback: &Value) -> Option<Stream> {
 
 /// Parses the output of `yt-dlp -J -f best`.
 pub fn parse_metadata(json: &str) -> Result<Video, String> {
-    let root: Value =
-        serde_json::from_str(json).map_err(|_e| trf!("logic.invalid_json", _e = _e))?;
+    let root: Value = serde_json::from_str(json).map_err(|e| trf!("logic.invalid_json", e = e))?;
     if root.get("is_live").and_then(Value::as_bool) == Some(true) {
         return Err(tr!("logic.this_stream_is_still_live").into());
     }
