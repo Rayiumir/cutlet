@@ -1,4 +1,5 @@
-//! The app's pure logic (no UI and no process execution) so it can be fully tested.
+//! منطق خالص برنامه (بدون UI و بدون اجرای پروسه) تا کامل قابل تست باشد.
+
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
@@ -7,31 +8,15 @@ use serde_json::Value;
 
 use crate::watermark::Overlay;
 
-macro_rules! tr {
-    ($key:literal) => {
-        $key
-    };
-}
+use crate::{tr, trf};
 
-macro_rules! trf {
-    ($pattern:literal, $($name:ident = $value:expr),* $(,)?) => {
-        {
-            let mut s = $pattern.to_owned();
-            $(
-                s = s.replace(&format!("{{{}}}", stringify!($name)), &$value.to_string());
-            )*
-            s
-        }
-    };
-}
-
-/// seconds -> `HH:MM:SS`
+/// ثانیه -> `HH:MM:SS`
 pub fn fmt_time(secs: f64) -> String {
     let s = secs.max(0.0).floor() as u64;
     format!("{:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
 }
 
-/// Converts Persian and Arabic digits to Latin (for the Persian keyboard).
+/// ارقام فارسی و عربی را به لاتین تبدیل می‌کند (کیبورد فارسی).
 fn latin_digits(input: &str) -> String {
     input
         .chars()
@@ -43,7 +28,7 @@ fn latin_digits(input: &str) -> String {
         .collect()
 }
 
-/// `90`, `25:29`, `1:02:03` or `1:02:03.5` -> seconds
+/// `90`، `25:29`، `1:02:03` یا `1:02:03.5` -> ثانیه
 pub fn parse_time(input: &str) -> Option<f64> {
     let input = latin_digits(input.trim());
     let parts: Vec<&str> = input.split(':').collect();
@@ -66,7 +51,7 @@ pub fn parse_time(input: &str) -> Option<f64> {
     Some(total)
 }
 
-/// Empty = no manual proxy. HTTP only, because ffmpeg has no SOCKS proxy support.
+/// خالی = بدون پروکسی دستی. فقط HTTP، چون ffmpeg پروکسی SOCKS ندارد.
 pub fn parse_proxy(input: &str) -> Result<Option<String>, &'static str> {
     let bad = tr!("logic.invalid_proxy_example_http_127");
     let input = latin_digits(input.trim());
@@ -89,7 +74,7 @@ pub fn parse_proxy(input: &str) -> Result<Option<String>, &'static str> {
     Ok(Some(format!("http://{rest}")))
 }
 
-/// Extensions that the editor and library recognize.
+/// پسوندهایی که ویرایشگر و کتابخانه می‌شناسند.
 pub const VIDEO_EXTENSIONS: &[&str] = &["mp4", "mkv", "webm", "mov", "ts", "m4v", "flv", "avi"];
 
 pub fn is_video_file(path: &Path) -> bool {
@@ -98,7 +83,7 @@ pub fn is_video_file(path: &Path) -> bool {
         .is_some_and(|e| VIDEO_EXTENSIONS.iter().any(|v| v.eq_ignore_ascii_case(e)))
 }
 
-/// `XDG_DOWNLOAD_DIR` from the `user-dirs.dirs` file (the folder name may be localized).
+/// `XDG_DOWNLOAD_DIR` از فایل `user-dirs.dirs` (نام پوشه ممکن است محلی‌سازی شده باشد).
 pub fn parse_user_dirs(content: &str, home: &Path) -> Option<PathBuf> {
     let value = content
         .lines()
@@ -106,7 +91,7 @@ pub fn parse_user_dirs(content: &str, home: &Path) -> Option<PathBuf> {
         .trim()
         .trim_matches('"');
     match value.strip_prefix("$HOME") {
-        // HOME itself means the download folder is not defined.
+        // خودِ HOME یعنی پوشه‌ی دانلود تعریف نشده است.
         Some(rest) => Some(rest.trim_start_matches('/'))
             .filter(|rest| !rest.is_empty())
             .map(|rest| home.join(rest)),
@@ -117,14 +102,14 @@ pub fn parse_user_dirs(content: &str, home: &Path) -> Option<PathBuf> {
     }
 }
 
-/// A `PROG <fragment> <count> <percent>% <speed>` line from yt-dlp -> percent and speed
+/// خط `PROG <fragment> <count> <percent>% <speed>` از yt-dlp -> درصد و سرعت
 pub fn parse_download_progress(line: &str) -> Option<(f32, String)> {
     let mut parts = line.trim().strip_prefix("PROG ")?.split_whitespace();
     let fragment = parts.next()?.parse::<f32>();
     let count = parts.next()?.parse::<f32>();
     let percent = parts.next()?.trim_end_matches('%').parse::<f32>();
     let speed = parts.collect::<Vec<_>>().join(" ");
-    // With HLS, yt-dlp's percentage is an estimate and fluctuates a lot; counting fragments is more accurate.
+    // در HLS درصدِ yt-dlp تخمینی و پرنوسان است؛ شمارش قطعه‌ها دقیق‌تر است.
     let ratio = match (fragment, count, percent) {
         (Ok(f), Ok(c), _) if c > 0.0 => f / c,
         (_, _, Ok(p)) => p / 100.0,
@@ -138,7 +123,7 @@ pub fn parse_download_progress(line: &str) -> Option<(f32, String)> {
     Some((ratio.clamp(0.0, 1.0), speed))
 }
 
-/// `kick.com/<channel>` or `.../videos` -> channel name. A video or clip link is not a channel.
+/// `kick.com/<channel>` یا `.../videos` -> نام کانال. لینک ویدیو یا کلیپ کانال نیست.
 pub fn channel_slug(url: &str) -> Option<String> {
     let rest = url
         .strip_prefix("https://")
@@ -175,7 +160,7 @@ pub struct VodEntry {
     pub live: bool,
 }
 
-/// Output of `yt-dlp -J --flat-playlist https://kick.com/<slug>/videos`
+/// خروجی `yt-dlp -J --flat-playlist https://kick.com/<slug>/videos`
 pub fn parse_channel(json: &str, slug: &str) -> Result<Vec<VodEntry>, String> {
     let root: Value = serde_json::from_str(json).map_err(|e| trf!("logic.invalid_json", e = e))?;
     let entries = root
@@ -186,7 +171,7 @@ pub fn parse_channel(json: &str, slug: &str) -> Result<Vec<VodEntry>, String> {
         .iter()
         .filter_map(|e| {
             let id = e.get("id")?.as_str()?;
-            // The ID comes from the server and becomes part of the link.
+            // شناسه از سرور می‌آید و بخشی از لینک می‌شود.
             if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
                 return None;
             }
@@ -208,7 +193,7 @@ pub fn parse_channel(json: &str, slug: &str) -> Result<Vec<VodEntry>, String> {
     }
 }
 
-/// "today", "yesterday" or "N days ago" (based on 24-hour periods)
+/// «امروز»، «دیروز» یا «N روز پیش» (بر اساس ۲۴ ساعت)
 pub fn age(timestamp: i64, now: i64) -> String {
     match (now - timestamp).max(0) / 86_400 {
         0 => tr!("logic.today").into(),
@@ -217,10 +202,10 @@ pub fn age(timestamp: i64, now: i64) -> String {
     }
 }
 
-/// Only Kick links or direct HLS links are accepted.
+/// فقط لینک‌های Kick یا لینک مستقیم HLS پذیرفته می‌شوند.
 pub fn validate_url(input: &str) -> Result<String, &'static str> {
     let url = input.trim();
-    // `kick.com/...` is accepted even without https.
+    // `kick.com/...` بدون https هم پذیرفته می‌شود.
     let url = if url.starts_with("kick.com/") || url.starts_with("www.kick.com/") {
         format!("https://{url}")
     } else {
@@ -247,7 +232,7 @@ pub fn validate_url(input: &str) -> Result<String, &'static str> {
     }
 }
 
-/// A filename that is safe on Linux, Windows and Mac.
+/// نام فایل امن در لینوکس، ویندوز و مک.
 pub fn sanitize_name(name: &str) -> String {
     let cleaned: String = name
         .chars()
@@ -260,7 +245,7 @@ pub fn sanitize_name(name: &str) -> String {
         })
         .collect();
     let joined = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
-    // The filename limit is in bytes, and each Persian letter takes two bytes.
+    // محدودیت نام فایل بر حسب بایت است و هر حرف فارسی دو بایت.
     let mut out = String::new();
     for c in joined.trim_matches(['.', ' ']).chars() {
         if out.len() + c.len_utf8() > 180 {
@@ -271,7 +256,7 @@ pub fn sanitize_name(name: &str) -> String {
     if out.is_empty() { "clip".into() } else { out }
 }
 
-/// Never overwrites an existing file.
+/// هیچ‌وقت فایل موجود را بازنویسی نمی‌کند.
 pub fn unique_path(dir: &Path, name: &str) -> PathBuf {
     let base = sanitize_name(name);
     let mut path = dir.join(format!("{base}.mp4"));
@@ -293,17 +278,17 @@ pub struct Stream {
 pub struct Video {
     pub title: String,
     pub duration: f64,
-    /// Best quality, for the output
+    /// بهترین کیفیت، برای خروجی
     pub best: Stream,
-    /// Lightweight quality, for the preview
+    /// کیفیت سبک، برای پیش‌نمایش
     pub preview: Stream,
-    /// Image dimensions; only read for local files.
+    /// ابعاد تصویر؛ فقط برای فایل‌های محلی خوانده می‌شود.
     pub size: Option<(u32, u32)>,
 }
 
 fn stream_of(format: &Value, fallback: &Value) -> Option<Stream> {
     let url = format.get("url")?.as_str()?.to_owned();
-    // The URL comes from the server and is passed to ffmpeg: only http(s), not file: and the like.
+    // آدرس از سرور می‌آید و به ffmpeg داده می‌شود: فقط http(s)، نه file: و مانند آن.
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         return None;
     }
@@ -321,7 +306,7 @@ fn stream_of(format: &Value, fallback: &Value) -> Option<Stream> {
     Some(Stream { url, headers })
 }
 
-/// Parses the output of `yt-dlp -J -f best`.
+/// خروجی `yt-dlp -J -f best` را می‌خواند.
 pub fn parse_metadata(json: &str) -> Result<Video, String> {
     let root: Value = serde_json::from_str(json).map_err(|e| trf!("logic.invalid_json", e = e))?;
     if root.get("is_live").and_then(Value::as_bool) == Some(true) {
@@ -353,7 +338,7 @@ pub fn parse_metadata(json: &str) -> Result<Video, String> {
     })
 }
 
-/// ffmpeg input arguments: headers and a fast seek to the start time.
+/// آرگومان‌های ورودی ffmpeg: هدرها و پرش سریع به زمان شروع.
 pub fn input_args(stream: &Stream, start: f64) -> Vec<String> {
     let mut args = Vec::new();
     if !stream.headers.is_empty() {
@@ -373,7 +358,7 @@ pub fn input_args(stream: &Stream, start: f64) -> Vec<String> {
     args
 }
 
-/// `exact = false`: without re-encoding (fast, starts at the nearest keyframe).
+/// `exact = false`: بدون انکود مجدد (سریع، شروع روی نزدیک‌ترین keyframe).
 pub fn clip_args(
     stream: &Stream,
     start: f64,
@@ -382,7 +367,7 @@ pub fn clip_args(
     watermark: Option<&Overlay>,
     out: &Path,
 ) -> Vec<String> {
-    // The watermark is drawn onto the picture, so a copy without re-encoding is not possible.
+    // واترمارک روی تصویر نوشته می‌شود، پس کپی بدون انکود ممکن نیست.
     let exact = exact || watermark.is_some();
     let mut args: Vec<String> = ["-hide_banner", "-loglevel", "error", "-nostdin", "-y"]
         .map(String::from)
@@ -416,7 +401,7 @@ pub fn clip_args(
     args
 }
 
-/// An `out_time_us=...` line from `-progress` -> percent from 0 to 1
+/// خط `out_time_us=...` از `-progress` -> درصد ۰ تا ۱
 pub fn parse_progress(line: &str, total: f64) -> Option<f32> {
     let micros: f64 = line.strip_prefix("out_time_us=")?.trim().parse().ok()?;
     Some((micros / 1_000_000.0 / total.max(0.001)).clamp(0.0, 1.0) as f32)
