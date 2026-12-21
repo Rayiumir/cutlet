@@ -1,5 +1,7 @@
 //! منطق خالص برنامه (بدون UI و بدون اجرای پروسه) تا کامل قابل تست باشد.
 
+#![allow(dead_code)]
+
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
