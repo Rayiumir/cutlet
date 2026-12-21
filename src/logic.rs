@@ -6,6 +6,24 @@ use serde_json::Value;
 
 use crate::watermark::Overlay;
 
+macro_rules! tr {
+    ($key:literal) => {
+        $key
+    };
+}
+
+macro_rules! trf {
+    ($pattern:literal, $($name:ident = $value:expr),* $(,)?) => {
+        {
+            let mut s = $pattern.to_owned();
+            $(
+                s = s.replace(&format!("{{{}}}", stringify!($name)), &$value.to_string());
+            )*
+            s
+        }
+    };
+}
+
 /// seconds -> `HH:MM:SS`
 pub fn fmt_time(secs: f64) -> String {
     let s = secs.max(0.0).floor() as u64;
@@ -191,7 +209,7 @@ pub fn age(timestamp: i64, now: i64) -> String {
     match (now - timestamp).max(0) / 86_400 {
         0 => tr!("logic.today").into(),
         1 => tr!("logic.yesterday").into(),
-        days => trf!("logic.days_ago", days = days),
+        days => trf!("{days} days ago", days = days),
     }
 }
 
