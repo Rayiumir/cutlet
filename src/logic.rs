@@ -1,14 +1,13 @@
 //! The app's pure logic (no UI and no process execution) so it can be fully tested.
-
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use crate::tr;
+use crate::trf;
 use crate::watermark::Overlay;
-
-use crate::{tr, trf};
 
 /// seconds -> `HH:MM:SS`
 pub fn fmt_time(secs: f64) -> String {
@@ -195,7 +194,7 @@ pub fn age(timestamp: i64, now: i64) -> String {
     match (now - timestamp).max(0) / 86_400 {
         0 => tr!("logic.today").into(),
         1 => tr!("logic.yesterday").into(),
-        days => trf!("{days} days ago", days = days),
+        days => trf!("logic.days_ago", days = days),
     }
 }
 

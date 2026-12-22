@@ -3,12 +3,19 @@
 //! To add a language: create `locales/<tag>.json` from `en.json` (along with
 //! `_name` and `_direction`) and add a row to [`CATALOGS`]. The tests in this
 //! file catch a missing key or placeholder.
+#![allow(dead_code)]
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use rune::Direction;
+/// A text direction.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Direction {
+    #[default]
+    Ltr,
+    Rtl,
+}
 
 /// (BCP 47 tag, file contents). The first is the default and fallback language.
 const CATALOGS: &[(&str, &str)] = &[
@@ -70,8 +77,6 @@ static CURRENT: AtomicUsize = AtomicUsize::new(0);
 
 pub fn set(lang: Lang) {
     CURRENT.store(lang.0, Ordering::Relaxed);
-    rune::labels::set_locale(lang.tag());
-    rune::labels::set_direction(lang.direction());
 }
 
 /// The text for `key` in the current language; English if it is missing.
@@ -110,6 +115,7 @@ pub fn fill(template: &str, values: &[(&str, String)]) -> String {
 }
 
 /// Fixed text: `tr!("editor.start")`
+#[macro_export]
 macro_rules! tr {
     ($key:literal) => {
         $crate::i18n::text($key)
@@ -117,6 +123,7 @@ macro_rules! tr {
 }
 
 /// Text with a value: `trf!("logic.days_ago", days = 3)`
+#[macro_export]
 macro_rules! trf {
     ($key:literal $(, $name:ident = $value:expr)* $(,)?) => {
         $crate::i18n::fill(
