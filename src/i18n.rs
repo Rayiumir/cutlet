@@ -3,6 +3,7 @@
 //! To add a language: create `locales/<tag>.json` from `en.json` (along with
 //! `_name` and `_direction`) and add a row to [`CATALOGS`]. The tests in this
 //! file catch a missing key or placeholder.
+#![allow(dead_code)]
 
 use std::collections::HashMap;
 use std::sync::OnceLock;

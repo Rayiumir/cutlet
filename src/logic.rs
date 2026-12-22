@@ -1,4 +1,5 @@
 //! The app's pure logic (no UI and no process execution) so it can be fully tested.
+#![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
 
