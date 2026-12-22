@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use crate::tr;
+use crate::trf;
 use crate::watermark::Overlay;
 
 /// seconds -> `HH:MM:SS`
