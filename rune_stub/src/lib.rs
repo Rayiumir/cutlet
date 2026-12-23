@@ -54,8 +54,18 @@ pub struct Icon {
     pub body: &'static str,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct TextEdit;
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TextEdit {
+    pub text: String,
+}
+
+impl TextEdit {
+    pub fn new(text: &str) -> Self {
+        Self {
+            text: text.to_owned(),
+        }
+    }
+}
 
 pub fn oklch(_: f64, _: f64, _: f64) -> Color {
     Color(0.0, 0.0, 0.0)
@@ -99,6 +109,11 @@ pub enum Direction {
     Auto,
     Ltr,
     Rtl,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScrollSpec {
+    pub stick_bottom: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -313,7 +328,7 @@ impl<S> El<S> {
         self
     }
 
-    pub fn children(self, _: El<S>) -> Self {
+    pub fn children(self, _: Option<El<S>>) -> Self {
         self
     }
 
@@ -365,6 +380,26 @@ impl<S> El<S> {
         self
     }
 
+    pub fn grow(self, _: f64) -> Self {
+        self
+    }
+
+    pub fn shrink(self) -> Self {
+        self
+    }
+
+    pub fn center_y(self) -> Self {
+        self
+    }
+
+    pub fn justify_end(self) -> Self {
+        self
+    }
+
+    pub fn scroll(self, _: ScrollSpec) -> Self {
+        self
+    }
+
     pub fn on_press<F, R>(self, _f: F) -> Self
     where
         F: FnMut(&mut S) -> R + 'static,
@@ -396,6 +431,17 @@ impl<S> El<S> {
     pub fn on_edit<F>(self, _f: F) -> Self
     where
         F: FnMut(&mut S) -> &mut TextEdit,
+    {
+        self
+    }
+
+    pub fn truncate(self) -> Self {
+        self
+    }
+
+    pub fn on_submit<F, R>(self, _f: F) -> Self
+    where
+        F: FnMut(&mut S, &mut Tx) -> R + 'static,
     {
         self
     }
