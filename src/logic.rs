@@ -73,7 +73,7 @@ pub fn parse_proxy(input: &str) -> Result<Option<String>, &'static str> {
 /// Extensions that the editor and library recognize.
 pub const VIDEO_EXTENSIONS: &[&str] = &["mp4", "mkv", "webm", "mov", "ts", "m4v", "flv", "avi"];
 
-#[expect(dead_code)]
+#[allow(dead_code)]
 pub fn is_video_file(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
