@@ -87,7 +87,7 @@ impl Settings {
             return settings;
         };
         let string = |key: &str| value.get(key).and_then(Value::as_str);
-        let dir = |key: &str| string(key).map(Path::new).filter(|p| p.is_absolute());
+        let dir = |key: &str| string(key).map(Path::new).filter(|p| p.is_absolute() || p.starts_with("/"));
         if let Some(proxy) = string("proxy") {
             settings.proxy = proxy.to_owned();
         }
