@@ -7,7 +7,7 @@ mod settings_tab;
 mod widgets;
 
 use rune::tok::{self, type_};
-use rune::{AppHandle, Cx, Direction, El, Key, KeyEvent, Tx, col, el, row, text};
+use rune::{AppHandle, Cx, El, Key, KeyEvent, Tx, col, el, row, text};
 
 use crate::i18n::{self, Lang};
 use crate::icons;
@@ -61,7 +61,7 @@ impl State {
             status: Status::Idle,
             form: settings_tab::Form::new(&settings),
             settings,
-            download: download::Download,
+            download: download::Download::default(),
             editor,
             ytdlp_progress: None,
             handle,
@@ -128,33 +128,13 @@ impl State {
             let result = ytdlp::update(proxy.as_deref(), report_ytdlp(handle.clone()));
             handle.update(move |s, _| {
                 s.ytdlp_progress = None;
-                s.status = match &result {
+                s.status = match result {
                     Ok(_) => Status::Done(tr!("app.yt_dlp_is_ready").into()),
-                    Err(e) => Status::Error(e.clone()),
+                    Err(e) => Status::Error(e),
                 };
             });
         });
     }
-
-    pub fn refresh_library(&mut self) {}
-
-    pub fn apply_settings(&mut self) -> bool {
-        true
-    }
-
-    pub fn pause(&mut self) {}
-
-    pub fn save_settings(&mut self) {}
-
-    pub fn dropped(&mut self, _paths: Vec<std::path::PathBuf>) {}
-
-    pub fn mark_start(&mut self) {}
-
-    pub fn mark_end(&mut self) {}
-
-    pub fn toggle_play(&mut self) {}
-
-    pub fn step(&mut self, _delta: f64) {}
 }
 
 /// Sends yt-dlp's download progress to the UI.
@@ -175,7 +155,7 @@ fn with_ytdlp<T>(
     work(&bin?)
 }
 
-fn tabs(s: &State) -> El<State> {
+fn tabs(s: &State) -> El {
     let tab = |key: &str, label: &str, icon, which: Tab| {
         tab_button(key, label, icon, s.tab == which)
             .on_press(move |s: &mut State| s.switch_tab(which))
@@ -204,7 +184,7 @@ fn tabs(s: &State) -> El<State> {
         ))
 }
 
-fn status_line(s: &State) -> El<State> {
+fn status_line(s: &State) -> El {
     let t = tok::theme(true);
     let (message, color) = match (&s.ytdlp_progress, &s.status) {
         (Some(percent), _) => (
@@ -226,7 +206,7 @@ fn status_line(s: &State) -> El<State> {
     )
 }
 
-pub fn view(s: &State, cx: &mut Cx<State>) -> El<State> {
+pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = tok::theme(true);
     let body = match s.tab {
         Tab::Editor => editor::view(s, cx.window_size()),
@@ -239,10 +219,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El<State> {
         .padding(16.0)
         .gap(10.0)
         .fill(t.bg)
-        .dir(match s.settings.language.direction() {
-            crate::i18n::Direction::Ltr => Direction::Ltr,
-            crate::i18n::Direction::Rtl => Direction::Rtl,
-        })
+        .dir(s.settings.language.direction())
         // Dragging and dropping a video file onto the window
         .on_drop_files(|s: &mut State, paths, _| s.dropped(paths))
         // Space always toggles play/pause in the editor, even when a button has focus.

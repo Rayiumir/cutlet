@@ -1,5 +1,4 @@
 //! The app's pure logic (no UI and no process execution) so it can be fully tested.
-#![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
 
@@ -92,7 +91,7 @@ pub fn parse_user_dirs(content: &str, home: &Path) -> Option<PathBuf> {
         Some(rest) => Some(rest.trim_start_matches('/'))
             .filter(|rest| !rest.is_empty())
             .map(|rest| home.join(rest)),
-        None => Some(PathBuf::from(value)).filter(|p| p.is_absolute() || p.starts_with("/")),
+        None => Some(PathBuf::from(value)).filter(|p| p.is_absolute()),
     }
 }
 
