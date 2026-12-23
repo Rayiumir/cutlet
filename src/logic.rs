@@ -483,6 +483,7 @@ mod tests {
         assert_eq!(age(0, 3 * 86_400 + 5), "3 days ago");
     }
 
+    #[cfg(unix)]
     #[test]
     fn user_dirs_and_download_progress() {
         let home = Path::new("/home/u");

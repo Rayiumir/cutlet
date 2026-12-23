@@ -136,6 +136,7 @@ impl Settings {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn round_trips_and_ignores_bad_values() {
         let saved = Settings {
