@@ -1,6 +1,7 @@
 //! Cutlet: download Kick videos and make clips offline.
 
 #![forbid(unsafe_code)]
+#![allow(dead_code)]
 
 // Before the others, so the `tr!` macros are visible everywhere.
 #[macro_use]
@@ -20,12 +21,7 @@ use rune::{App, AppSpec};
 use crate::ui::State;
 
 fn main() {
-    let mut spec = AppSpec::new(
-        "Cutlet",
-        (1180.0, 740.0),
-        || State::new(None),
-        ui::view,
-    );
+    let mut spec = AppSpec::new("Cutlet", (1180.0, 740.0), || State::new(None), ui::view);
     spec.min_size = Some((960.0, 680.0));
     spec.on_key = Some(ui::on_key);
     // Vazirmatn (OFL) is bundled with the app so Persian shapes correctly on any system.

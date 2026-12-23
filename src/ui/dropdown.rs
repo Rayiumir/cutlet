@@ -1,7 +1,7 @@
 //! Dropdown stub.
 
-use rune::{el, El};
 use super::State;
+use rune::{El, el};
 
 pub struct Menu;
 

@@ -3,8 +3,6 @@
 use rune::tok::{self, Theme, radius, type_};
 use rune::{Color, Direction, El, Icon, TextEdit, col, el, icon, row, text, text_input};
 
-use super::State;
-
 pub fn error_color() -> Color {
     rune::oklch(0.68, 0.18, 25.0)
 }
@@ -76,12 +74,7 @@ pub fn tab_button<S>(key: &str, label: &str, glyph: &'static Icon, active: bool)
     content(base(key, label, fill).h(40.0).px(18.0), label, glyph, color)
 }
 
-pub fn field<S>(
-    edit: &TextEdit,
-    key: &str,
-    hint: &str,
-    get: fn(&mut S) -> &mut TextEdit,
-) -> El<S> {
+pub fn field<S>(edit: &TextEdit, key: &str, hint: &str, get: fn(&mut S) -> &mut TextEdit) -> El<S> {
     let t: Theme = tok::theme(true);
     text_input(edit, type_::BODY)
         .key(key.to_owned())
@@ -134,10 +127,14 @@ pub fn card<S>(key: &str) -> El<S> {
 /// Progress bar; `width` is the bar's fixed width.
 pub fn progress_bar<S>(ratio: f32, width: f32) -> El<S> {
     let t = tok::theme(true);
-    el().w(width as f64).h(6.0).radius(3.0).fill(t.control_off).child(
-        el().key("done")
-            .size(width as f64 * ratio.clamp(0.0, 1.0) as f64, 6.0)
-            .radius(3.0)
-            .fill(tok::accent(0, true)),
-    )
+    el().w(width as f64)
+        .h(6.0)
+        .radius(3.0)
+        .fill(t.control_off)
+        .child(
+            el().key("done")
+                .size(width as f64 * ratio.clamp(0.0, 1.0) as f64, 6.0)
+                .radius(3.0)
+                .fill(tok::accent(0, true)),
+        )
 }

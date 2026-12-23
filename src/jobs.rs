@@ -532,7 +532,7 @@ mod tests {
                     dir: dir.join("out"),
                     name: format!("{name}-{kind}"),
                     proxy: None,
-                    watermark: overlay,
+                    watermark: Some(overlay),
                 };
                 export(&request, &Arc::default(), |_| {}).unwrap();
             }

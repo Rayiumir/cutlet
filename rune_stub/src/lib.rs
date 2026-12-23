@@ -70,7 +70,11 @@ pub struct Pixels {
 
 impl Pixels {
     pub fn new() -> Self {
-        Self { width: 0, height: 0, data: Vec::new() }
+        Self {
+            width: 0,
+            height: 0,
+            data: Vec::new(),
+        }
     }
 
     pub fn set(&mut self, width: u32, height: u32, data: Vec<u8>) {
@@ -151,7 +155,9 @@ pub struct AppHandle<S> {
 
 impl<S> Clone for AppHandle<S> {
     fn clone(&self) -> Self {
-        Self { _marker: std::marker::PhantomData }
+        Self {
+            _marker: std::marker::PhantomData,
+        }
     }
 }
 
@@ -169,11 +175,15 @@ pub struct App<S> {
 
 impl<S> App<S> {
     pub fn new(_spec: AppSpec<'_, S>) -> Self {
-        Self { _marker: std::marker::PhantomData }
+        Self {
+            _marker: std::marker::PhantomData,
+        }
     }
 
     pub fn handle(&self) -> AppHandle<S> {
-        AppHandle { _marker: std::marker::PhantomData }
+        AppHandle {
+            _marker: std::marker::PhantomData,
+        }
     }
 
     pub fn init<F>(self, _f: F) -> Self
@@ -235,155 +245,155 @@ pub struct El<S> {
 }
 
 impl<S> El<S> {
-    pub fn key(mut self, _: impl Into<String>) -> Self {
+    pub fn key(self, _: impl Into<String>) -> Self {
         self
     }
 
-    pub fn role(mut self, _: impl Into<String>) -> Self {
+    pub fn role(self, _: impl Into<String>) -> Self {
         self
     }
 
-    pub fn label(mut self, _: impl Into<String>) -> Self {
+    pub fn label(self, _: impl Into<String>) -> Self {
         self
     }
 
-    pub fn focusable(mut self, _: bool) -> Self {
+    pub fn focusable(self, _: bool) -> Self {
         self
     }
 
-    pub fn h(mut self, _: f64) -> Self {
+    pub fn h(self, _: f64) -> Self {
         self
     }
 
-    pub fn w(mut self, _: f64) -> Self {
+    pub fn w(self, _: f64) -> Self {
         self
     }
 
-    pub fn size(mut self, _: f64, _: f64) -> Self {
+    pub fn size(self, _: f64, _: f64) -> Self {
         self
     }
 
-    pub fn px(mut self, _: f64) -> Self {
+    pub fn px(self, _: f64) -> Self {
         self
     }
 
-    pub fn py(mut self, _: f64) -> Self {
+    pub fn py(self, _: f64) -> Self {
         self
     }
 
-    pub fn padding(mut self, _: f64) -> Self {
+    pub fn padding(self, _: f64) -> Self {
         self
     }
 
-    pub fn gap(mut self, _: f64) -> Self {
+    pub fn gap(self, _: f64) -> Self {
         self
     }
 
-    pub fn fill(mut self, _: Color) -> Self {
+    pub fn fill(self, _: Color) -> Self {
         self
     }
 
-    pub fn radius(mut self, _: f64) -> Self {
+    pub fn radius(self, _: f64) -> Self {
         self
     }
 
-    pub fn center(mut self) -> Self {
+    pub fn center(self) -> Self {
         self
     }
 
-    pub fn justify_center(mut self) -> Self {
+    pub fn justify_center(self) -> Self {
         self
     }
 
-    pub fn press_scale(mut self, _: f64) -> Self {
+    pub fn press_scale(self, _: f64) -> Self {
         self
     }
 
-    pub fn child(mut self, _: El<S>) -> Self {
+    pub fn child(self, _: El<S>) -> Self {
         self
     }
 
-    pub fn children(mut self, _: El<S>) -> Self {
+    pub fn children(self, _: El<S>) -> Self {
         self
     }
 
-    pub fn font(mut self, _: &str) -> Self {
+    pub fn font(self, _: &str) -> Self {
         self
     }
 
-    pub fn color(mut self, _: Color) -> Self {
+    pub fn color(self, _: Color) -> Self {
         self
     }
 
-    pub fn placeholder(mut self, _: String, _: Color) -> Self {
+    pub fn placeholder(self, _: String, _: Color) -> Self {
         self
     }
 
-    pub fn single_line(mut self) -> Self {
+    pub fn single_line(self) -> Self {
         self
     }
 
-    pub fn w_full(mut self) -> Self {
+    pub fn w_full(self) -> Self {
         self
     }
 
-    pub fn h_full(mut self) -> Self {
+    pub fn h_full(self) -> Self {
         self
     }
 
-    pub fn min_h(mut self, _: f64) -> Self {
+    pub fn min_h(self, _: f64) -> Self {
         self
     }
 
-    pub fn wrap(mut self) -> Self {
+    pub fn wrap(self) -> Self {
         self
     }
 
-    pub fn dir(mut self, _: Direction) -> Self {
+    pub fn dir(self, _: Direction) -> Self {
         self
     }
 
-    pub fn help(mut self, _: String) -> Self {
+    pub fn help(self, _: String) -> Self {
         self
     }
 
-    pub fn checked(mut self, _: bool) -> Self {
+    pub fn checked(self, _: bool) -> Self {
         self
     }
 
-    pub fn motion(mut self, _: tok::motion::Spring) -> Self {
+    pub fn motion(self, _: tok::motion::Spring) -> Self {
         self
     }
 
-    pub fn on_press<F, R>(mut self, _f: F) -> Self
+    pub fn on_press<F, R>(self, _f: F) -> Self
     where
         F: FnMut(&mut S) -> R + 'static,
     {
         self
     }
 
-    pub fn on_press_tx<F, R>(mut self, _f: F) -> Self
+    pub fn on_press_tx<F, R>(self, _f: F) -> Self
     where
         F: FnMut(&mut S, &mut Tx) -> R + 'static,
     {
         self
     }
 
-    pub fn on_drop_files<F, R>(mut self, _f: F) -> Self
+    pub fn on_drop_files<F, R>(self, _f: F) -> Self
     where
         F: FnMut(&mut S, Vec<std::path::PathBuf>, &mut Tx) -> R + 'static,
     {
         self
     }
 
-    pub fn on_key_preview<F, R>(mut self, _f: F) -> Self
+    pub fn on_key_preview<F, R>(self, _f: F) -> Self
     where
         F: FnMut(&mut S, &KeyEvent, &mut Tx) -> R + 'static,
     {
         self
     }
 
-    pub fn on_edit<F>(mut self, _f: F) -> Self
+    pub fn on_edit<F>(self, _f: F) -> Self
     where
         F: FnMut(&mut S) -> &mut TextEdit,
     {
@@ -392,25 +402,37 @@ impl<S> El<S> {
 }
 
 pub fn col<S>() -> El<S> {
-    El { _marker: std::marker::PhantomData }
+    El {
+        _marker: std::marker::PhantomData,
+    }
 }
 
 pub fn el<S>() -> El<S> {
-    El { _marker: std::marker::PhantomData }
+    El {
+        _marker: std::marker::PhantomData,
+    }
 }
 
 pub fn row<S>() -> El<S> {
-    El { _marker: std::marker::PhantomData }
+    El {
+        _marker: std::marker::PhantomData,
+    }
 }
 
 pub fn text<S>(_: String) -> El<S> {
-    El { _marker: std::marker::PhantomData }
+    El {
+        _marker: std::marker::PhantomData,
+    }
 }
 
 pub fn icon<S>(_: &'static Icon, _: f64) -> El<S> {
-    El { _marker: std::marker::PhantomData }
+    El {
+        _marker: std::marker::PhantomData,
+    }
 }
 
 pub fn text_input<S>(_: &TextEdit, _: &str) -> El<S> {
-    El { _marker: std::marker::PhantomData }
+    El {
+        _marker: std::marker::PhantomData,
+    }
 }

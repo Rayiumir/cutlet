@@ -1,8 +1,8 @@
 //! Settings tab stub.
 
-use rune::{col, text, El};
 use super::State;
 use crate::settings::Settings;
+use rune::{El, col, text};
 
 pub struct Form;
 

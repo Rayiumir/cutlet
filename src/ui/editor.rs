@@ -1,8 +1,8 @@
 //! Editor tab stub.
 
-use rune::{col, text, El};
 use super::State;
 use crate::watermark::Watermark;
+use rune::{El, col, text};
 
 pub struct Editor;
 

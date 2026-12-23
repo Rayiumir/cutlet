@@ -1,7 +1,7 @@
 //! Download tab stub.
 
-use rune::{col, text, El};
 use super::State;
+use rune::{El, col, text};
 
 #[derive(Default)]
 pub struct Download;

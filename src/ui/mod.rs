@@ -61,7 +61,7 @@ impl State {
             status: Status::Idle,
             form: settings_tab::Form::new(&settings),
             settings,
-            download: download::Download::default(),
+            download: download::Download,
             editor,
             ytdlp_progress: None,
             handle,
