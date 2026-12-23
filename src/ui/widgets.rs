@@ -3,8 +3,6 @@
 use rune::tok::{self, Theme, radius, type_};
 use rune::{Color, Direction, El, Icon, TextEdit, col, el, icon, row, text, text_input};
 
-use super::State;
-
 pub fn error_color() -> Color {
     rune::oklch(0.68, 0.18, 25.0)
 }
@@ -13,7 +11,7 @@ fn white() -> Color {
     rune::oklch(1.0, 0.0, 0.0)
 }
 
-fn base(key: &str, label: &str, fill: Color) -> El {
+fn base<S>(key: &str, label: &str, fill: Color) -> El<S> {
     row()
         .key(key.to_owned())
         .role("button")
@@ -28,7 +26,7 @@ fn base(key: &str, label: &str, fill: Color) -> El {
         .press_scale(0.97)
 }
 
-fn content(mut button: El, label: &str, glyph: &'static Icon, color: Color) -> El {
+fn content<S>(mut button: El<S>, label: &str, glyph: &'static Icon, color: Color) -> El<S> {
     // Logical order (icon, then text); in Persian, Rune mirrors it by itself.
     button = button.child(icon(glyph, 16.0).color(color));
     if !label.is_empty() {
@@ -43,12 +41,12 @@ fn content(mut button: El, label: &str, glyph: &'static Icon, color: Color) -> E
     button
 }
 
-pub fn button(key: &str, label: &str, glyph: &'static Icon) -> El {
+pub fn button<S>(key: &str, label: &str, glyph: &'static Icon) -> El<S> {
     let t = tok::theme(true);
     content(base(key, label, t.control_off), label, glyph, t.text)
 }
 
-pub fn primary(key: &str, label: &str, glyph: &'static Icon) -> El {
+pub fn primary<S>(key: &str, label: &str, glyph: &'static Icon) -> El<S> {
     content(
         base(key, label, tok::accent(0, true)),
         label,
@@ -58,7 +56,7 @@ pub fn primary(key: &str, label: &str, glyph: &'static Icon) -> El {
 }
 
 /// Icon-only button; `label` is for screen readers and the tooltip.
-pub fn icon_button(key: &str, label: &str, glyph: &'static Icon) -> El {
+pub fn icon_button<S>(key: &str, label: &str, glyph: &'static Icon) -> El<S> {
     let t = tok::theme(true);
     base(key, label, t.control_off)
         .help(label.to_owned())
@@ -67,7 +65,7 @@ pub fn icon_button(key: &str, label: &str, glyph: &'static Icon) -> El {
         .child(icon(glyph, 18.0).color(t.text))
 }
 
-pub fn tab_button(key: &str, label: &str, glyph: &'static Icon, active: bool) -> El {
+pub fn tab_button<S>(key: &str, label: &str, glyph: &'static Icon, active: bool) -> El<S> {
     let t = tok::theme(true);
     let (fill, color) = match active {
         true => (tok::accent(0, true), white()),
@@ -76,7 +74,7 @@ pub fn tab_button(key: &str, label: &str, glyph: &'static Icon, active: bool) ->
     content(base(key, label, fill).h(40.0).px(18.0), label, glyph, color)
 }
 
-pub fn field(edit: &TextEdit, key: &str, hint: &str, get: fn(&mut State) -> &mut TextEdit) -> El {
+pub fn field<S>(edit: &TextEdit, key: &str, hint: &str, get: fn(&mut S) -> &mut TextEdit) -> El<S> {
     let t: Theme = tok::theme(true);
     text_input(edit, type_::BODY)
         .key(key.to_owned())
@@ -94,16 +92,16 @@ pub fn field(edit: &TextEdit, key: &str, hint: &str, get: fn(&mut State) -> &mut
 }
 
 /// Path, link or time field: stays left-to-right in the Persian UI too.
-pub fn ltr_field(
+pub fn ltr_field<S>(
     edit: &TextEdit,
     key: &str,
     hint: &str,
-    get: fn(&mut State) -> &mut TextEdit,
-) -> El {
+    get: fn(&mut S) -> &mut TextEdit,
+) -> El<S> {
     field(edit, key, hint, get).dir(Direction::Ltr)
 }
 
-pub fn labelled(label: &str, child: El) -> El {
+pub fn labelled<S>(label: &str, child: El<S>) -> El<S> {
     let t = tok::theme(true);
     col()
         .w_full()
@@ -116,7 +114,7 @@ pub fn labelled(label: &str, child: El) -> El {
         .child(child)
 }
 
-pub fn card(key: &str) -> El {
+pub fn card<S>(key: &str) -> El<S> {
     let t = tok::theme(true);
     col()
         .key(key.to_owned())
@@ -127,12 +125,16 @@ pub fn card(key: &str) -> El {
 }
 
 /// Progress bar; `width` is the bar's fixed width.
-pub fn progress_bar(ratio: f32, width: f32) -> El {
+pub fn progress_bar<S>(ratio: f32, width: f32) -> El<S> {
     let t = tok::theme(true);
-    el().w(width).h(6.0).radius(3.0).fill(t.control_off).child(
-        el().key("done")
-            .size(width * ratio.clamp(0.0, 1.0), 6.0)
-            .radius(3.0)
-            .fill(tok::accent(0, true)),
-    )
+    el().w(width as f64)
+        .h(6.0)
+        .radius(3.0)
+        .fill(t.control_off)
+        .child(
+            el().key("done")
+                .size(width as f64 * ratio.clamp(0.0, 1.0) as f64, 6.0)
+                .radius(3.0)
+                .fill(tok::accent(0, true)),
+        )
 }
