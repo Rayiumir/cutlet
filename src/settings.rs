@@ -58,6 +58,7 @@ impl Default for Settings {
 }
 
 /// Helper files (font and watermark text), in the user's private folder.
+#[expect(dead_code)]
 pub fn cache_dir() -> PathBuf {
     config_root().join("cutlet").join("cache")
 }
@@ -121,6 +122,7 @@ impl Settings {
         .to_string()
     }
 
+    #[expect(dead_code)]
     pub fn save(&self) -> std::io::Result<()> {
         let path = file();
         if let Some(dir) = path.parent() {

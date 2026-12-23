@@ -38,6 +38,7 @@ pub struct State {
     pub settings: Settings,
     pub download: download::Download,
     pub editor: editor::Editor,
+    #[expect(dead_code)]
     pub form: settings_tab::Form,
     /// yt-dlp download percentage, while in progress.
     pub ytdlp_progress: Option<u8>,
@@ -93,6 +94,7 @@ impl State {
     }
 
     /// A language change is applied and saved immediately.
+    #[expect(dead_code)]
     pub fn set_language(&mut self, language: Lang) {
         self.settings.language = language;
         i18n::set(language);
