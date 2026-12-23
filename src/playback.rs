@@ -72,7 +72,7 @@ pub struct Request {
 /// finishes or fails, not when the user stops it.
 pub fn start(
     request: Request,
-    pixels: Pixels,
+    mut pixels: Pixels,
     on_time: impl FnMut(f64) + Send + 'static,
     on_end: impl FnOnce(Result<(), String>) + Send + 'static,
 ) -> Playback {
@@ -80,10 +80,10 @@ pub fn start(
     let worker = shared.clone();
     std::thread::spawn(move || {
         let mut on_time = on_time;
-        let mut result = run(&worker, &request, &pixels, &mut on_time, true);
+        let mut result = run(&worker, &request, &mut pixels, &mut on_time, true);
         // Video without audio: the audio output stays empty and ffmpeg doesn't start at all.
         if matches!(&result, Err(e) if e == NO_STREAM) {
-            result = run(&worker, &request, &pixels, &mut on_time, false);
+            result = run(&worker, &request, &mut pixels, &mut on_time, false);
         }
         if !worker.stopped() {
             on_end(result);
@@ -95,7 +95,7 @@ pub fn start(
 fn run(
     shared: &Arc<Shared>,
     request: &Request,
-    pixels: &Pixels,
+    pixels: &mut Pixels,
     on_time: &mut impl FnMut(f64),
     with_audio: bool,
 ) -> Result<(), String> {
@@ -150,7 +150,7 @@ fn show_video(
     mut cmd: std::process::Command,
     bin: &str,
     from: f64,
-    pixels: &Pixels,
+    pixels: &mut Pixels,
     on_time: &mut impl FnMut(f64),
 ) -> Result<(), String> {
     let mut child = cmd

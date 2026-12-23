@@ -1,0 +1,416 @@
+//! Minimal compile-only stub for the `rune` GUI framework.
+//! This allows `cutlet` to compile without the actual `rune` crate.
+//! Replace this crate with the real `rune` when available.
+
+pub mod tok {
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct Theme {
+        pub text: crate::Color,
+        pub text_secondary: crate::Color,
+        pub control_off: crate::Color,
+        pub card: crate::Color,
+        pub bg: crate::Color,
+        pub knob: crate::Color,
+    }
+
+    pub fn theme(_: bool) -> Theme {
+        Theme {
+            text: crate::Color(0.0, 0.0, 0.0),
+            text_secondary: crate::Color(0.0, 0.0, 0.0),
+            control_off: crate::Color(0.0, 0.0, 0.0),
+            card: crate::Color(0.0, 0.0, 0.0),
+            bg: crate::Color(0.0, 0.0, 0.0),
+            knob: crate::Color(0.0, 0.0, 0.0),
+        }
+    }
+
+    pub fn accent(_: u8, _: bool) -> crate::Color {
+        crate::Color(0.0, 0.0, 0.0)
+    }
+
+    pub mod type_ {
+        pub const LABEL: &str = "label";
+        pub const BODY: &str = "body";
+    }
+
+    pub mod radius {
+        pub const SM: f64 = 4.0;
+    }
+
+    pub mod motion {
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        pub struct Spring;
+        pub const SNAPPY: Spring = Spring;
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Color(pub f64, pub f64, pub f64);
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Icon {
+    pub name: &'static str,
+    pub view: f64,
+    pub body: &'static str,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextEdit;
+
+pub fn oklch(_: f64, _: f64, _: f64) -> Color {
+    Color(0.0, 0.0, 0.0)
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pixels {
+    width: u32,
+    height: u32,
+    data: Vec<u8>,
+}
+
+impl Pixels {
+    pub fn new() -> Self {
+        Self { width: 0, height: 0, data: Vec::new() }
+    }
+
+    pub fn set(&mut self, width: u32, height: u32, data: Vec<u8>) {
+        self.width = width;
+        self.height = height;
+        self.data = data;
+    }
+
+    pub fn size(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+}
+
+impl Default for Pixels {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Direction {
+    Auto,
+    Ltr,
+    Rtl,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Key {
+    Text(String),
+    Left,
+    Right,
+    Up,
+    Down,
+    Escape,
+    Return,
+    Backspace,
+    Delete,
+    Space,
+    Tab,
+    F1,
+    F2,
+    F3,
+    F4,
+    F5,
+    F6,
+    F7,
+    F8,
+    F9,
+    F10,
+    F11,
+    F12,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct KeyEvent {
+    pub key: Key,
+    pub mods: Mods,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mods {
+    pub cmd: bool,
+    pub alt: bool,
+    pub shift: bool,
+}
+
+pub struct Tx;
+
+impl Tx {
+    pub fn text_focused(&self) -> bool {
+        false
+    }
+}
+
+pub struct AppHandle<S> {
+    _marker: std::marker::PhantomData<S>,
+}
+
+impl<S> Clone for AppHandle<S> {
+    fn clone(&self) -> Self {
+        Self { _marker: std::marker::PhantomData }
+    }
+}
+
+impl<S> AppHandle<S> {
+    pub fn update<F>(&self, _f: F)
+    where
+        F: FnMut(&mut S, &mut Tx),
+    {
+    }
+}
+
+pub struct App<S> {
+    _marker: std::marker::PhantomData<S>,
+}
+
+impl<S> App<S> {
+    pub fn new(_spec: AppSpec<'_, S>) -> Self {
+        Self { _marker: std::marker::PhantomData }
+    }
+
+    pub fn handle(&self) -> AppHandle<S> {
+        AppHandle { _marker: std::marker::PhantomData }
+    }
+
+    pub fn init<F>(self, _f: F) -> Self
+    where
+        F: FnMut() -> S,
+    {
+        self
+    }
+
+    pub fn on_ready<F>(self, _f: F) -> Self
+    where
+        F: FnMut(&AppHandle<S>),
+    {
+        self
+    }
+
+    pub fn run(self) {}
+}
+
+pub struct AppSpec<'a, S> {
+    pub min_size: Option<(f64, f64)>,
+    pub fonts: &'a [&'a [u8]],
+    pub families: (&'a str, &'a str),
+    pub scenes: &'a [(&'a str, fn(&mut S))],
+    pub on_key: Option<fn(&mut S, &KeyEvent, &mut Tx) -> bool>,
+    _marker: std::marker::PhantomData<S>,
+}
+
+impl<'a, S> AppSpec<'a, S> {
+    pub fn new(
+        _name: &str,
+        _size: (f64, f64),
+        _init: impl FnMut() -> S,
+        _view: fn(&S, &mut Cx<S>) -> El<S>,
+    ) -> Self {
+        Self {
+            min_size: None,
+            fonts: &[],
+            families: ("", ""),
+            scenes: &[],
+            on_key: None,
+            _marker: std::marker::PhantomData,
+        }
+    }
+}
+
+pub struct Cx<S> {
+    _marker: std::marker::PhantomData<S>,
+}
+
+impl<S> Cx<S> {
+    pub fn window_size(&self) -> (f64, f64) {
+        (0.0, 0.0)
+    }
+}
+
+pub struct El<S> {
+    _marker: std::marker::PhantomData<S>,
+}
+
+impl<S> El<S> {
+    pub fn key(mut self, _: impl Into<String>) -> Self {
+        self
+    }
+
+    pub fn role(mut self, _: impl Into<String>) -> Self {
+        self
+    }
+
+    pub fn label(mut self, _: impl Into<String>) -> Self {
+        self
+    }
+
+    pub fn focusable(mut self, _: bool) -> Self {
+        self
+    }
+
+    pub fn h(mut self, _: f64) -> Self {
+        self
+    }
+
+    pub fn w(mut self, _: f64) -> Self {
+        self
+    }
+
+    pub fn size(mut self, _: f64, _: f64) -> Self {
+        self
+    }
+
+    pub fn px(mut self, _: f64) -> Self {
+        self
+    }
+
+    pub fn py(mut self, _: f64) -> Self {
+        self
+    }
+
+    pub fn padding(mut self, _: f64) -> Self {
+        self
+    }
+
+    pub fn gap(mut self, _: f64) -> Self {
+        self
+    }
+
+    pub fn fill(mut self, _: Color) -> Self {
+        self
+    }
+
+    pub fn radius(mut self, _: f64) -> Self {
+        self
+    }
+
+    pub fn center(mut self) -> Self {
+        self
+    }
+
+    pub fn justify_center(mut self) -> Self {
+        self
+    }
+
+    pub fn press_scale(mut self, _: f64) -> Self {
+        self
+    }
+
+    pub fn child(mut self, _: El<S>) -> Self {
+        self
+    }
+
+    pub fn children(mut self, _: El<S>) -> Self {
+        self
+    }
+
+    pub fn font(mut self, _: &str) -> Self {
+        self
+    }
+
+    pub fn color(mut self, _: Color) -> Self {
+        self
+    }
+
+    pub fn placeholder(mut self, _: String, _: Color) -> Self {
+        self
+    }
+
+    pub fn single_line(mut self) -> Self {
+        self
+    }
+
+    pub fn w_full(mut self) -> Self {
+        self
+    }
+
+    pub fn h_full(mut self) -> Self {
+        self
+    }
+
+    pub fn min_h(mut self, _: f64) -> Self {
+        self
+    }
+
+    pub fn wrap(mut self) -> Self {
+        self
+    }
+
+    pub fn dir(mut self, _: Direction) -> Self {
+        self
+    }
+
+    pub fn help(mut self, _: String) -> Self {
+        self
+    }
+
+    pub fn checked(mut self, _: bool) -> Self {
+        self
+    }
+
+    pub fn motion(mut self, _: tok::motion::Spring) -> Self {
+        self
+    }
+
+    pub fn on_press<F, R>(mut self, _f: F) -> Self
+    where
+        F: FnMut(&mut S) -> R + 'static,
+    {
+        self
+    }
+
+    pub fn on_press_tx<F, R>(mut self, _f: F) -> Self
+    where
+        F: FnMut(&mut S, &mut Tx) -> R + 'static,
+    {
+        self
+    }
+
+    pub fn on_drop_files<F, R>(mut self, _f: F) -> Self
+    where
+        F: FnMut(&mut S, Vec<std::path::PathBuf>, &mut Tx) -> R + 'static,
+    {
+        self
+    }
+
+    pub fn on_key_preview<F, R>(mut self, _f: F) -> Self
+    where
+        F: FnMut(&mut S, &KeyEvent, &mut Tx) -> R + 'static,
+    {
+        self
+    }
+
+    pub fn on_edit<F>(mut self, _f: F) -> Self
+    where
+        F: FnMut(&mut S) -> &mut TextEdit,
+    {
+        self
+    }
+}
+
+pub fn col<S>() -> El<S> {
+    El { _marker: std::marker::PhantomData }
+}
+
+pub fn el<S>() -> El<S> {
+    El { _marker: std::marker::PhantomData }
+}
+
+pub fn row<S>() -> El<S> {
+    El { _marker: std::marker::PhantomData }
+}
+
+pub fn text<S>(_: String) -> El<S> {
+    El { _marker: std::marker::PhantomData }
+}
+
+pub fn icon<S>(_: &'static Icon, _: f64) -> El<S> {
+    El { _marker: std::marker::PhantomData }
+}
+
+pub fn text_input<S>(_: &TextEdit, _: &str) -> El<S> {
+    El { _marker: std::marker::PhantomData }
+}
