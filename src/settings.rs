@@ -136,10 +136,20 @@ mod tests {
 
     #[test]
     fn round_trips_and_ignores_bad_values() {
+        let download_dir = if cfg!(windows) {
+            "D:/دانلود".into()
+        } else {
+            "/d/دانلود".into()
+        };
+        let clip_dir = if cfg!(windows) {
+            "D:/c".into()
+        } else {
+            "/d/c".into()
+        };
         let saved = Settings {
             proxy: "http://127.0.0.1:2080".into(),
-            download_dir: "/d/دانلود".into(),
-            clip_dir: "/d/c".into(),
+            download_dir,
+            clip_dir,
             exact: true,
             language: Lang::from_tag("fa").unwrap(),
             watermark: Watermark {
