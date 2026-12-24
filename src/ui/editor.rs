@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use rune::tok::{self, radius, type_};
 use rune::{
-    Cursor, Direction, Drag, El, FileDialogOptions, Phase, Pixels, ScrollSpec, SurfaceFit,
+    Cursor, Direction, Drag, El, FileDialogOptions, Mono, Phase, Pixels, ScrollSpec, SurfaceFit,
     TextEdit, Tx, col, el, icon, row, text,
 };
 
@@ -110,7 +110,7 @@ impl State {
     }
 
     /// The "Add video" button
-    fn add_video(&mut self, tx: &mut Tx) {
+    fn add_video(&mut self, tx: &mut Tx<State>) {
         let mut options = FileDialogOptions {
             title: tr!("editor.add_video").into(),
             directory: Some(self.settings.download_dir.clone()).filter(|d| d.is_dir()),
@@ -148,7 +148,7 @@ impl State {
         self.watermark_changed();
     }
 
-    fn browse_logo(&mut self, tx: &mut Tx) {
+    fn browse_logo(&mut self, tx: &mut Tx<State>) {
         let options = FileDialogOptions {
             title: tr!("watermark.choose_title").into(),
             ..Default::default()
@@ -360,7 +360,7 @@ impl State {
             self.editor.position,
             self.editor.frame_id,
         );
-        let pixels = self.editor.preview.clone();
+        let mut pixels = self.editor.preview.clone();
         self.editor.frame_busy = true;
         std::thread::spawn(move || {
             let result = jobs::frame(&stream, at, None);
