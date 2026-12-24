@@ -134,8 +134,11 @@ impl Settings {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use super::Settings;
+    #[cfg(unix)]
     use crate::i18n::Lang;
+    #[cfg(unix)]
     use crate::watermark::Watermark;
 
     #[cfg(unix)]
