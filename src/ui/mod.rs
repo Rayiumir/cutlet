@@ -13,7 +13,6 @@ use crate::i18n::{self, Lang};
 use crate::icons;
 use crate::logic::parse_proxy;
 use crate::settings::Settings;
-use crate::watermark::Position;
 use crate::ytdlp;
 
 use self::widgets::{error_color, tab_button};
@@ -129,25 +128,13 @@ impl State {
             let result = ytdlp::update(proxy.as_deref(), report_ytdlp(handle.clone()));
             handle.update(move |s, _| {
                 s.ytdlp_progress = None;
-                s.status = match &result {
+                s.status = match result {
                     Ok(_) => Status::Done(tr!("app.yt_dlp_is_ready").into()),
-                    Err(e) => Status::Error(e.clone()),
-                }
+                    Err(e) => Status::Error(e),
+                };
             });
         });
     }
-
-    pub fn refresh_library(&mut self) {}
-    pub fn pause(&mut self) {}
-    pub fn dropped(&mut self, _paths: Vec<std::path::PathBuf>) {}
-    pub fn mark_start(&mut self) {}
-    pub fn mark_end(&mut self) {}
-    pub fn toggle_play(&mut self) {}
-    pub fn step(&mut self, _seconds: f64) {}
-    pub fn custom_position(&self) -> Position {
-        Position::default()
-    }
-    pub fn watermark_changed(&mut self) {}
 }
 
 /// Sends yt-dlp's download progress to the UI.
@@ -168,7 +155,7 @@ fn with_ytdlp<T>(
     work(&bin?)
 }
 
-fn tabs(s: &State) -> El<State> {
+fn tabs(s: &State) -> El {
     let tab = |key: &str, label: &str, icon, which: Tab| {
         tab_button(key, label, icon, s.tab == which)
             .on_press(move |s: &mut State| s.switch_tab(which))
@@ -197,7 +184,7 @@ fn tabs(s: &State) -> El<State> {
         ))
 }
 
-fn status_line(s: &State) -> El<State> {
+fn status_line(s: &State) -> El {
     let t = tok::theme(true);
     let (message, color) = match (&s.ytdlp_progress, &s.status) {
         (Some(percent), _) => (
@@ -219,7 +206,7 @@ fn status_line(s: &State) -> El<State> {
     )
 }
 
-pub fn view(s: &State, cx: &mut Cx<State>) -> El<State> {
+pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = tok::theme(true);
     let body = match s.tab {
         Tab::Editor => editor::view(s, cx.window_size()),

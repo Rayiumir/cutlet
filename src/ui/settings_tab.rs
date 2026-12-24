@@ -26,8 +26,8 @@ impl Form {
     pub fn new(settings: &Settings) -> Self {
         Form {
             proxy: TextEdit::new(settings.proxy.as_str()),
-            download_dir: TextEdit::new(&settings.download_dir.to_string_lossy()),
-            clip_dir: TextEdit::new(&settings.clip_dir.to_string_lossy()),
+            download_dir: TextEdit::new(&*settings.download_dir.to_string_lossy()),
+            clip_dir: TextEdit::new(&*settings.clip_dir.to_string_lossy()),
             exact: settings.exact,
         }
     }
@@ -98,16 +98,17 @@ impl State {
     fn browse(&mut self, tx: &mut Tx, set: fn(&mut Form) -> &mut TextEdit) {
         let options = FileDialogOptions {
             title: tr!("settings_tab.choose_folder").into(),
+            ..Default::default()
         };
-        tx.open_folder(options, move |result| match result {
-            Ok(Some(path)) => *set(&mut self.form) = TextEdit::new(&path.to_string_lossy()),
+        tx.open_folder(options, move |s: &mut State, result, _| match result {
+            Ok(Some(path)) => *set(&mut s.form) = TextEdit::new(&*path.to_string_lossy()),
             Ok(None) => {}
-            Err(e) => self.fail(trf!("settings_tab.could_not_choose_a_folder", e = e)),
+            Err(e) => s.fail(trf!("settings_tab.could_not_choose_a_folder", e = e)),
         });
     }
 }
 
-pub fn view(s: &State) -> El<State> {
+pub fn view(s: &State) -> El {
     let t = tok::theme(true);
     let note = |message: String| {
         text(message)
