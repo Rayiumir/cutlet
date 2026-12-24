@@ -165,7 +165,7 @@ impl State {
                     progress.update(move |s, _| {
                         if let Some(active) = &mut s.download.active {
                             active.ratio = ratio;
-                            active.speed = speed.clone();
+                            active.speed = speed;
                         }
                     });
                 }
@@ -241,7 +241,7 @@ impl State {
     }
 }
 
-fn video_row(index: usize, video: &VodEntry, now: i64) -> El<State> {
+fn video_row(index: usize, video: &VodEntry, now: i64) -> El {
     let t = tok::theme(true);
     let mut details = vec![fmt_time(video.duration)];
     details.extend(video.timestamp.map(|at| age(at, now)));
@@ -291,7 +291,7 @@ fn video_row(index: usize, video: &VodEntry, now: i64) -> El<State> {
         )
 }
 
-fn active_card(active: &Active) -> El<State> {
+fn active_card(active: &Active) -> El {
     let t = tok::theme(true);
     let info = format!("{:.0}%  {}", active.ratio * 100.0, active.speed);
     card("active")
@@ -325,7 +325,7 @@ fn active_card(active: &Active) -> El<State> {
         )
 }
 
-pub fn view(s: &State) -> El<State> {
+pub fn view(s: &State) -> El {
     let t = tok::theme(true);
     let d = &s.download;
     let now = std::time::SystemTime::now()

@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use rune::tok::{self, radius, type_};
 use rune::{
-    Cursor, Direction, Drag, El, FileDialogOptions, Mono, Phase, Pixels, ScrollSpec, SurfaceFit,
+    Cursor, Direction, Drag, El, FileDialogOptions, Phase, Pixels, ScrollSpec, SurfaceFit,
     TextEdit, Tx, col, el, icon, row, text,
 };
 
@@ -110,10 +110,11 @@ impl State {
     }
 
     /// The "Add video" button
-    fn add_video(&mut self, tx: &mut Tx<State>) {
+    fn add_video(&mut self, tx: &mut Tx) {
         let mut options = FileDialogOptions {
             title: tr!("editor.add_video").into(),
             directory: Some(self.settings.download_dir.clone()).filter(|d| d.is_dir()),
+            ..Default::default()
         };
         options = options.filter("Video", VIDEO_EXTENSIONS);
         tx.open_file(options, |s: &mut State, result, _| match result {
@@ -147,7 +148,7 @@ impl State {
         self.watermark_changed();
     }
 
-    fn browse_logo(&mut self, tx: &mut Tx<State>) {
+    fn browse_logo(&mut self, tx: &mut Tx) {
         let options = FileDialogOptions {
             title: tr!("watermark.choose_title").into(),
             ..Default::default()
@@ -169,6 +170,16 @@ impl State {
         }
         self.status = Status::Idle;
         self.refresh_sprite();
+    }
+
+    /// Removes the watermark entirely and resets the options to their initial state.
+    pub fn remove_watermark(&mut self) {
+        self.settings.watermark = Watermark::default();
+        self.editor.logo = TextEdit::new("");
+        self.editor.caption = TextEdit::new("");
+        self.editor.drag_from = None;
+        self.menu = None;
+        self.watermark_changed();
     }
 
     /// Builds the watermark image in the background. Incomplete input means no image.
@@ -359,7 +370,7 @@ impl State {
             self.editor.position,
             self.editor.frame_id,
         );
-        let mut pixels = self.editor.preview.clone();
+        let pixels = self.editor.preview.clone();
         self.editor.frame_busy = true;
         std::thread::spawn(move || {
             let result = jobs::frame(&stream, at, None);
@@ -557,7 +568,7 @@ impl State {
 
 // ---------------------------------------------------------------- view
 
-fn timeline(s: &State, width: f32) -> El<State> {
+fn timeline(s: &State, width: f32) -> El {
     let t = tok::theme(true);
     let duration = s.duration().max(1.0);
     let x = |secs: f64| ((secs / duration).clamp(0.0, 1.0) as f32) * width;
@@ -592,7 +603,7 @@ fn timeline(s: &State, width: f32) -> El<State> {
     )
 }
 
-fn controls(s: &State) -> El<State> {
+fn controls(s: &State) -> El {
     let playing = s.editor.playing.is_some();
     let step = |key: &str, label: &str, glyph, delta: f64| {
         icon_button(key, label, glyph).on_press(move |s: &mut State| s.step(delta))
@@ -652,7 +663,7 @@ fn controls(s: &State) -> El<State> {
 }
 
 /// The watermark on the player, where it lands in the output.
-fn watermark_layer(s: &State, width: f32) -> Option<El<State>> {
+fn watermark_layer(s: &State, width: f32) -> Option<El> {
     let video = s.editor.video.as_ref()?.size?;
     let sprite = s.editor.sprite.as_ref()?;
     if !s.editor.has_preview {
@@ -682,7 +693,7 @@ fn watermark_layer(s: &State, width: f32) -> Option<El<State>> {
     )
 }
 
-fn player(s: &State, width: f32) -> El<State> {
+fn player(s: &State, width: f32) -> El {
     let t = tok::theme(true);
     let height = width * jobs::PREVIEW_H as f32 / jobs::PREVIEW_W as f32;
     let mut screen = el()
@@ -719,7 +730,7 @@ fn player(s: &State, width: f32) -> El<State> {
 }
 
 /// The time field and the "Insert current time" button next to it.
-fn time_row(input: El<State>, set: El<State>) -> El<State> {
+fn time_row(input: El, set: El) -> El {
     row()
         .w_full()
         .gap(6.0)
@@ -728,7 +739,7 @@ fn time_row(input: El<State>, set: El<State>) -> El<State> {
         .child(set)
 }
 
-fn clip_section(s: &State) -> El<State> {
+fn clip_section(s: &State) -> El {
     let t = tok::theme(true);
     let e = &s.editor;
     let summary = match s.range() {
@@ -771,12 +782,12 @@ fn clip_section(s: &State) -> El<State> {
         ))
 }
 
-fn watermark_section(s: &State) -> El<State> {
+fn watermark_section(s: &State) -> El {
     let t = tok::theme(true);
     let e = &s.editor;
     let kind = s.settings.watermark.kind;
     // The text is applied to the preview on Enter or when the field loses focus.
-    let commit = |input: El<State>| {
+    let commit = |input: El| {
         input
             .on_submit(|s: &mut State, _| s.watermark_changed())
             .on_focus_change(|s: &mut State, focused, _| {
@@ -790,7 +801,14 @@ fn watermark_section(s: &State) -> El<State> {
         .key("watermark-section")
         .w_full()
         .gap(12.0)
-        .child(choice(tr!("watermark.type"), Menu::WatermarkKind));
+        .child(labelled(
+            tr!("watermark.type"),
+            time_row(
+                dropdown::trigger(s, Menu::WatermarkKind),
+                icon_button("remove-watermark", tr!("watermark.remove"), &icons::CANCEL)
+                    .on_press(State::remove_watermark),
+            ),
+        ));
     section = match kind {
         Kind::None => return section,
         Kind::Image => section.child(labelled(
@@ -824,7 +842,7 @@ fn watermark_section(s: &State) -> El<State> {
         )
 }
 
-fn section_tabs(s: &State) -> El<State> {
+fn section_tabs(s: &State) -> El {
     let tab = |key: &str, label: &str, glyph, section: Section| {
         tab_button(key, label, glyph, s.editor.section == section)
             .h(34.0)
@@ -849,7 +867,7 @@ fn section_tabs(s: &State) -> El<State> {
         ))
 }
 
-fn panel(s: &State) -> El<State> {
+fn panel(s: &State) -> El {
     let t = tok::theme(true);
     let e = &s.editor;
     let title = e.video.as_ref().map_or(String::new(), |v| v.title.clone());
@@ -905,14 +923,14 @@ fn panel(s: &State) -> El<State> {
     )
 }
 
-fn add_button() -> El<State> {
+fn add_button() -> El {
     primary("add", tr!("editor.add_video"), &icons::ADD)
         .h(42.0)
         .on_press_tx(State::add_video)
 }
 
 /// When no video is open: the "Add video" button and the downloaded videos.
-fn library(s: &State) -> El<State> {
+fn library(s: &State) -> El {
     let t = tok::theme(true);
     let mut list = col().key("library").w_full().gap(6.0);
     for (index, path) in s.editor.library.iter().enumerate() {
@@ -976,7 +994,7 @@ fn library(s: &State) -> El<State> {
         )
 }
 
-pub fn view(s: &State, (window_w, window_h): (f32, f32)) -> El<State> {
+pub fn view(s: &State, (window_w, window_h): (f32, f32)) -> El {
     if s.editor.video.is_none() {
         return library(s);
     }
