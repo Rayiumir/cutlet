@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use rune::tok::{self, radius, type_};
 use rune::{
-    Cursor, Direction, Drag, El, FileDialogOptions, Phase, Pixels, ScrollSpec, SurfaceFit,
+    Cursor, Direction, Drag, El, FileDialogOptions, Mono, Phase, Pixels, ScrollSpec, SurfaceFit,
     TextEdit, Tx, col, el, icon, row, text,
 };
 
@@ -37,7 +37,7 @@ pub struct Editor {
     sprite: Option<SpriteView>,
     sprite_id: u64,
     /// The watermark's position and corner at the moment dragging starts
-    drag_from: Option<(Position, (i32, i32))>,
+    drag_from: Option<(Position, (f32, f32))>,
     video: Option<Video>,
     /// Videos in the download folder, newest first
     library: Vec<PathBuf>,
@@ -110,7 +110,7 @@ impl State {
     }
 
     /// The "Add video" button
-    fn add_video(&mut self, tx: &mut Tx) {
+    fn add_video(&mut self, tx: &mut Tx<State>) {
         let mut options = FileDialogOptions {
             title: tr!("editor.add_video").into(),
             directory: Some(self.settings.download_dir.clone()).filter(|d| d.is_dir()),
@@ -148,7 +148,7 @@ impl State {
         self.watermark_changed();
     }
 
-    fn browse_logo(&mut self, tx: &mut Tx) {
+    fn browse_logo(&mut self, tx: &mut Tx<State>) {
         let options = FileDialogOptions {
             title: tr!("watermark.choose_title").into(),
             ..Default::default()
@@ -213,9 +213,9 @@ impl State {
             (Position::Custom { .. }, ..) => current,
             (_, Some(video), Some(sprite)) => {
                 let (x, y) = current.place(video, sprite.size);
-                Position::at((x as f32, y as f32), video, sprite.size)
+                Position::at((x, y), video, sprite.size)
             }
-            _ => Position::Custom { x: 500, y: 500 },
+            _ => Position::Custom { x: 500.0, y: 500.0 },
         }
     }
 
@@ -236,10 +236,7 @@ impl State {
         };
         // A click without movement doesn't turn a preset position into a custom one.
         if d.dx != 0.0 || d.dy != 0.0 {
-            let to = (
-                corner.0 as f32 + d.dx / scale,
-                corner.1 as f32 + d.dy / scale,
-            );
+            let to = (corner.0 + d.dx / scale, corner.1 + d.dy / scale);
             self.settings.watermark.position = Position::at(to, video, item);
         }
         if d.phase == Phase::Up {
@@ -360,7 +357,7 @@ impl State {
             self.editor.position,
             self.editor.frame_id,
         );
-        let pixels = self.editor.preview.clone();
+        let mut pixels = self.editor.preview.clone();
         self.editor.frame_busy = true;
         std::thread::spawn(move || {
             let result = jobs::frame(&stream, at, None);
@@ -558,7 +555,7 @@ impl State {
 
 // ---------------------------------------------------------------- view
 
-fn timeline(s: &State, width: f32) -> El {
+fn timeline(s: &State, width: f32) -> El<State> {
     let t = tok::theme(true);
     let duration = s.duration().max(1.0);
     let x = |secs: f64| ((secs / duration).clamp(0.0, 1.0) as f32) * width;
@@ -593,7 +590,7 @@ fn timeline(s: &State, width: f32) -> El {
     )
 }
 
-fn controls(s: &State) -> El {
+fn controls(s: &State) -> El<State> {
     let playing = s.editor.playing.is_some();
     let step = |key: &str, label: &str, glyph, delta: f64| {
         icon_button(key, label, glyph).on_press(move |s: &mut State| s.step(delta))
@@ -653,7 +650,7 @@ fn controls(s: &State) -> El {
 }
 
 /// The watermark on the player, where it lands in the output.
-fn watermark_layer(s: &State, width: f32) -> Option<El> {
+fn watermark_layer(s: &State, width: f32) -> Option<El<State>> {
     let video = s.editor.video.as_ref()?.size?;
     let sprite = s.editor.sprite.as_ref()?;
     if !s.editor.has_preview {
@@ -671,7 +668,7 @@ fn watermark_layer(s: &State, width: f32) -> Option<El> {
     Some(
         el().key("watermark")
             .label(tr!("tab.watermark"))
-            .absolute(left + x as f32 * scale, top + y as f32 * scale)
+            .absolute(left + x * scale, top + y * scale)
             .size(sprite.size.0 as f32 * scale, sprite.size.1 as f32 * scale)
             .pixels_fit(&sprite.pixels, SurfaceFit::Fit)
             .cursor(if dragging {
@@ -683,7 +680,7 @@ fn watermark_layer(s: &State, width: f32) -> Option<El> {
     )
 }
 
-fn player(s: &State, width: f32) -> El {
+fn player(s: &State, width: f32) -> El<State> {
     let t = tok::theme(true);
     let height = width * jobs::PREVIEW_H as f32 / jobs::PREVIEW_W as f32;
     let mut screen = el()
@@ -720,7 +717,7 @@ fn player(s: &State, width: f32) -> El {
 }
 
 /// The time field and the "Insert current time" button next to it.
-fn time_row(input: El, set: El) -> El {
+fn time_row(input: El<State>, set: El<State>) -> El<State> {
     row()
         .w_full()
         .gap(6.0)
@@ -729,7 +726,7 @@ fn time_row(input: El, set: El) -> El {
         .child(set)
 }
 
-fn clip_section(s: &State) -> El {
+fn clip_section(s: &State) -> El<State> {
     let t = tok::theme(true);
     let e = &s.editor;
     let summary = match s.range() {
@@ -772,12 +769,12 @@ fn clip_section(s: &State) -> El {
         ))
 }
 
-fn watermark_section(s: &State) -> El {
+fn watermark_section(s: &State) -> El<State> {
     let t = tok::theme(true);
     let e = &s.editor;
     let kind = s.settings.watermark.kind;
     // The text is applied to the preview on Enter or when the field loses focus.
-    let commit = |input: El| {
+    let commit = |input: El<State>| {
         input
             .on_submit(|s: &mut State, _| s.watermark_changed())
             .on_focus_change(|s: &mut State, focused, _| {
@@ -825,7 +822,7 @@ fn watermark_section(s: &State) -> El {
         )
 }
 
-fn section_tabs(s: &State) -> El {
+fn section_tabs(s: &State) -> El<State> {
     let tab = |key: &str, label: &str, glyph, section: Section| {
         tab_button(key, label, glyph, s.editor.section == section)
             .h(34.0)
@@ -850,7 +847,7 @@ fn section_tabs(s: &State) -> El {
         ))
 }
 
-fn panel(s: &State) -> El {
+fn panel(s: &State) -> El<State> {
     let t = tok::theme(true);
     let e = &s.editor;
     let title = e.video.as_ref().map_or(String::new(), |v| v.title.clone());
@@ -906,14 +903,14 @@ fn panel(s: &State) -> El {
     )
 }
 
-fn add_button() -> El {
+fn add_button() -> El<State> {
     primary("add", tr!("editor.add_video"), &icons::ADD)
         .h(42.0)
         .on_press_tx(State::add_video)
 }
 
 /// When no video is open: the "Add video" button and the downloaded videos.
-fn library(s: &State) -> El {
+fn library(s: &State) -> El<State> {
     let t = tok::theme(true);
     let mut list = col().key("library").w_full().gap(6.0);
     for (index, path) in s.editor.library.iter().enumerate() {
@@ -977,7 +974,7 @@ fn library(s: &State) -> El {
         )
 }
 
-pub fn view(s: &State, (window_w, window_h): (f32, f32)) -> El {
+pub fn view(s: &State, (window_w, window_h): (f32, f32)) -> El<State> {
     if s.editor.video.is_none() {
         return library(s);
     }
