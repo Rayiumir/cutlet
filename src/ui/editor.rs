@@ -37,7 +37,7 @@ pub struct Editor {
     sprite: Option<SpriteView>,
     sprite_id: u64,
     /// The watermark's position and corner at the moment dragging starts
-    drag_from: Option<(Position, (f32, f32))>,
+    drag_from: Option<(Position, (i32, i32))>,
     video: Option<Video>,
     /// Videos in the download folder, newest first
     library: Vec<PathBuf>,
@@ -212,9 +212,9 @@ impl State {
             (Position::Custom { .. }, ..) => current,
             (_, Some(video), Some(sprite)) => {
                 let (x, y) = current.place(video, sprite.size);
-                Position::at((x, y), video, sprite.size)
+                Position::at((x as f32, y as f32), video, sprite.size)
             }
-            _ => Position::Custom { x: 500.0, y: 500.0 },
+            _ => Position::Custom { x: 500, y: 500 },
         }
     }
 
@@ -235,7 +235,10 @@ impl State {
         };
         // A click without movement doesn't turn a preset position into a custom one.
         if d.dx != 0.0 || d.dy != 0.0 {
-            let to = (corner.0 + d.dx / scale, corner.1 + d.dy / scale);
+            let to = (
+                corner.0 as f32 + d.dx / scale,
+                corner.1 as f32 + d.dy / scale,
+            );
             self.settings.watermark.position = Position::at(to, video, item);
         }
         if d.phase == Phase::Up {
@@ -667,7 +670,7 @@ fn watermark_layer(s: &State, width: f32) -> Option<El<State>> {
     Some(
         el().key("watermark")
             .label(tr!("tab.watermark"))
-            .absolute(left + x * scale, top + y * scale)
+            .absolute(left + x as f32 * scale, top + y as f32 * scale)
             .size(sprite.size.0 as f32 * scale, sprite.size.1 as f32 * scale)
             .pixels_fit(&sprite.pixels, SurfaceFit::Fit)
             .cursor(if dragging {
