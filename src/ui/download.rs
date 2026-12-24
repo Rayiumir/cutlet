@@ -119,13 +119,13 @@ impl State {
                 if s.download.load_id != id {
                     return;
                 }
-                match &result {
+                match result {
                     Ok(videos) => {
                         s.status =
                             Status::Done(trf!("download.videos_found", count = videos.len()));
-                        s.download.videos = videos.clone();
+                        s.download.videos = videos;
                     }
-                    Err(e) => s.fail(e.clone()),
+                    Err(e) => s.fail(e),
                 }
             });
         });
@@ -223,12 +223,12 @@ impl State {
             };
             handle.update(move |s, _| {
                 s.download.active = None;
-                match &result {
+                match result {
                     Ok(path) => {
                         s.status = Status::Done(trf!("download.downloaded", path = path.display()));
                         s.refresh_library();
                     }
-                    Err(e) => s.fail(e.clone()),
+                    Err(e) => s.fail(e),
                 }
             });
         });

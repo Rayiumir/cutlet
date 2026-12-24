@@ -1,7 +1,6 @@
 //! Cutlet: download Kick videos and make clips offline.
 
 #![forbid(unsafe_code)]
-#![allow(dead_code)]
 
 // Before the others, so the `tr!` macros are visible everywhere.
 #[macro_use]
@@ -35,7 +34,7 @@ fn main() {
     let app = App::new(spec);
     let handle = app.handle();
     let ready = handle.clone();
-    app.init(move || State::new(Some(handle.clone())))
+    app.init(move || State::new(Some(handle)))
         .on_ready(move |_| {
             ready.update(|s, _| s.started());
         })

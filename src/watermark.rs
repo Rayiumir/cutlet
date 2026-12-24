@@ -8,6 +8,7 @@ pub enum Kind {
     #[default]
     Text,
     Image,
+    None,
 }
 
 impl Kind {
@@ -15,8 +16,15 @@ impl Kind {
 }
 
 pub const OPACITIES: &[u8] = &[25, 50, 75, 100];
+pub const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp", "gif", "bmp"];
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub fn is_image_file(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| IMAGE_EXTENSIONS.iter().any(|v| v.eq_ignore_ascii_case(e)))
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Position {
     #[default]
     TopLeft,
@@ -24,7 +32,10 @@ pub enum Position {
     BottomLeft,
     BottomRight,
     Center,
-    Custom,
+    Custom {
+        x: f32,
+        y: f32,
+    },
 }
 
 impl Position {
@@ -35,6 +46,14 @@ impl Position {
         Position::BottomRight,
         Position::Center,
     ];
+
+    pub fn place(&self, _video: (u32, u32), _item: (u32, u32)) -> (f32, f32) {
+        (0.0, 0.0)
+    }
+
+    pub fn at(pos: (f32, f32), _video: (u32, u32), _item: (u32, u32)) -> Self {
+        Position::Custom { x: pos.0, y: pos.1 }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -95,15 +114,17 @@ impl Watermark {
         json!({ "text": self.text })
     }
 
-    pub fn render(
-        &self,
-        _size: (u32, u32),
-        _cache: &Path,
-    ) -> Result<Result<Sprite, String>, String> {
-        Ok(Ok(Sprite::default()))
+    pub fn render(&self, _size: (u32, u32), _cache: &Path) -> Result<Option<Sprite>, String> {
+        Ok(Some(Sprite::default()))
     }
 
-    pub fn overlay(&self, _size: (u32, u32), _cache: &Path) -> Result<Overlay, String> {
-        Ok(Overlay)
+    pub fn overlay(&self, _size: (u32, u32), _cache: &Path) -> Result<Option<Overlay>, String> {
+        Ok(Some(Overlay))
+    }
+}
+
+impl Watermark {
+    pub fn validate(&self) -> Result<bool, String> {
+        Ok(true)
     }
 }

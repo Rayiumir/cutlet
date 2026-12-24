@@ -35,7 +35,7 @@ pub mod tok {
     }
 
     pub mod radius {
-        pub const SM: f64 = 4.0;
+        pub const SM: f32 = 4.0;
     }
 
     pub mod motion {
@@ -58,6 +58,13 @@ pub struct Icon {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FileDialogOptions {
     pub title: String,
+    pub directory: Option<std::path::PathBuf>,
+}
+
+impl FileDialogOptions {
+    pub fn filter(self, _: &str, _: &[&str]) -> Self {
+        self
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -66,10 +73,14 @@ pub struct TextEdit {
 }
 
 impl TextEdit {
-    pub fn new(text: &str) -> Self {
-        Self {
-            text: text.to_owned(),
-        }
+    pub fn new(text: impl Into<String>) -> Self {
+        Self { text: text.into() }
+    }
+}
+
+impl Color {
+    pub fn alpha(self, _: f32) -> Color {
+        self
     }
 }
 
@@ -91,6 +102,10 @@ impl Pixels {
             height: 0,
             data: Vec::new(),
         }
+    }
+
+    pub fn from_rgba(_: u32, _: u32, _: Vec<u8>) -> Self {
+        Self::new()
     }
 
     pub fn set(&mut self, width: u32, height: u32, data: Vec<u8>) {
@@ -132,9 +147,54 @@ pub enum Side {
     Right,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cursor {
+    Grab,
+    Grabbing,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    Down,
+    Up,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SurfaceFit {
+    Fit,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Drag {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub dx: f32,
+    pub dy: f32,
+    pub phase: Phase,
+}
+
+impl Drag {
+    pub fn cancelled(&self) -> bool {
+        false
+    }
+}
+
 pub mod labels {
     pub fn set_locale(_: &str) {}
     pub fn set_direction(_: crate::Direction) {}
+}
+
+/// Extension trait for text styling helpers.
+pub trait Mono {
+    fn mono(self) -> &'static str;
+}
+
+impl Mono for &'static str {
+    fn mono(self) -> &'static str {
+        self
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -182,16 +242,24 @@ pub struct Mods {
     pub shift: bool,
 }
 
-pub struct Tx;
+pub struct Tx<S> {
+    _marker: std::marker::PhantomData<S>,
+}
 
-impl Tx {
+impl<S> Tx<S> {
     pub fn text_focused(&self) -> bool {
         false
     }
 
+    pub fn open_file<F>(&mut self, _options: FileDialogOptions, _callback: F)
+    where
+        F: FnMut(&mut S, Result<Option<std::path::PathBuf>, String>, ()),
+    {
+    }
+
     pub fn open_folder<F>(&mut self, _options: FileDialogOptions, _callback: F)
     where
-        F: FnMut(Result<Option<std::path::PathBuf>, String>),
+        F: FnMut(&mut S, Result<Option<std::path::PathBuf>, String>, ()),
     {
     }
 }
@@ -211,7 +279,7 @@ impl<S> Clone for AppHandle<S> {
 impl<S> AppHandle<S> {
     pub fn update<F>(&self, _f: F)
     where
-        F: FnMut(&mut S, &mut Tx),
+        F: FnOnce(&mut S, &mut Tx<S>),
     {
     }
 }
@@ -235,7 +303,7 @@ impl<S> App<S> {
 
     pub fn init<F>(self, _f: F) -> Self
     where
-        F: FnMut() -> S,
+        F: FnOnce() -> S,
     {
         self
     }
@@ -255,7 +323,7 @@ pub struct AppSpec<'a, S> {
     pub fonts: &'a [&'a [u8]],
     pub families: (&'a str, &'a str),
     pub scenes: &'a [(&'a str, fn(&mut S))],
-    pub on_key: Option<fn(&mut S, &KeyEvent, &mut Tx) -> bool>,
+    pub on_key: Option<fn(&mut S, &KeyEvent, &mut Tx<S>) -> bool>,
     _marker: std::marker::PhantomData<S>,
 }
 
@@ -282,7 +350,7 @@ pub struct Cx<S> {
 }
 
 impl<S> Cx<S> {
-    pub fn window_size(&self) -> (f64, f64) {
+    pub fn window_size(&self) -> (f32, f32) {
         (0.0, 0.0)
     }
 }
@@ -308,31 +376,31 @@ impl<S> El<S> {
         self
     }
 
-    pub fn h(self, _: f64) -> Self {
+    pub fn h(self, _: f32) -> Self {
         self
     }
 
-    pub fn w(self, _: f64) -> Self {
+    pub fn w(self, _: f32) -> Self {
         self
     }
 
-    pub fn size(self, _: f64, _: f64) -> Self {
+    pub fn size(self, _: f32, _: f32) -> Self {
         self
     }
 
-    pub fn px(self, _: f64) -> Self {
+    pub fn px(self, _: f32) -> Self {
         self
     }
 
-    pub fn py(self, _: f64) -> Self {
+    pub fn py(self, _: f32) -> Self {
         self
     }
 
-    pub fn padding(self, _: f64) -> Self {
+    pub fn padding(self, _: f32) -> Self {
         self
     }
 
-    pub fn gap(self, _: f64) -> Self {
+    pub fn gap(self, _: f32) -> Self {
         self
     }
 
@@ -340,7 +408,7 @@ impl<S> El<S> {
         self
     }
 
-    pub fn radius(self, _: f64) -> Self {
+    pub fn radius(self, _: f32) -> Self {
         self
     }
 
@@ -352,7 +420,7 @@ impl<S> El<S> {
         self
     }
 
-    pub fn press_scale(self, _: f64) -> Self {
+    pub fn press_scale(self, _: f32) -> Self {
         self
     }
 
@@ -388,7 +456,7 @@ impl<S> El<S> {
         self
     }
 
-    pub fn min_h(self, _: f64) -> Self {
+    pub fn min_h(self, _: f32) -> Self {
         self
     }
 
@@ -400,7 +468,7 @@ impl<S> El<S> {
         self
     }
 
-    pub fn help(self, _: String) -> Self {
+    pub fn help(self, _: impl Into<String>) -> Self {
         self
     }
 
@@ -412,7 +480,7 @@ impl<S> El<S> {
         self
     }
 
-    pub fn grow(self, _: f64) -> Self {
+    pub fn grow(self, _: f32) -> Self {
         self
     }
 
@@ -429,6 +497,25 @@ impl<S> El<S> {
     }
 
     pub fn scroll(self, _: ScrollSpec) -> Self {
+        self
+    }
+
+    pub fn absolute(self, _: f32, _: f32) -> Self {
+        self
+    }
+
+    pub fn pixels_fit(self, _: &Pixels, _: SurfaceFit) -> Self {
+        self
+    }
+
+    pub fn cursor(self, _: Cursor) -> Self {
+        self
+    }
+
+    pub fn on_drag<F, R>(self, _f: F) -> Self
+    where
+        F: FnMut(&mut S, &mut Drag, &mut Tx<S>) -> R + 'static,
+    {
         self
     }
 
@@ -453,21 +540,21 @@ impl<S> El<S> {
 
     pub fn on_press_tx<F, R>(self, _f: F) -> Self
     where
-        F: FnMut(&mut S, &mut Tx) -> R + 'static,
+        F: FnMut(&mut S, &mut Tx<S>) -> R + 'static,
     {
         self
     }
 
     pub fn on_drop_files<F, R>(self, _f: F) -> Self
     where
-        F: FnMut(&mut S, Vec<std::path::PathBuf>, &mut Tx) -> R + 'static,
+        F: FnMut(&mut S, Vec<std::path::PathBuf>, &mut Tx<S>) -> R + 'static,
     {
         self
     }
 
     pub fn on_key_preview<F, R>(self, _f: F) -> Self
     where
-        F: FnMut(&mut S, &KeyEvent, &mut Tx) -> R + 'static,
+        F: FnMut(&mut S, &KeyEvent, &mut Tx<S>) -> R + 'static,
     {
         self
     }
@@ -485,7 +572,14 @@ impl<S> El<S> {
 
     pub fn on_submit<F, R>(self, _f: F) -> Self
     where
-        F: FnMut(&mut S, &mut Tx) -> R + 'static,
+        F: FnMut(&mut S, &mut Tx<S>) -> R + 'static,
+    {
+        self
+    }
+
+    pub fn on_focus_change<F, R>(self, _f: F) -> Self
+    where
+        F: FnMut(&mut S, bool, &mut Tx<S>) -> R + 'static,
     {
         self
     }
@@ -509,7 +603,7 @@ pub fn row<S>() -> El<S> {
     }
 }
 
-pub fn text<S>(_: String) -> El<S> {
+pub fn text<S>(_: impl Into<String>) -> El<S> {
     El {
         _marker: std::marker::PhantomData,
     }

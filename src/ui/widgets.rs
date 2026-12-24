@@ -134,14 +134,10 @@ pub fn card(key: &str) -> El<State> {
 /// Progress bar; `width` is the bar's fixed width.
 pub fn progress_bar(ratio: f32, width: f32) -> El<State> {
     let t = tok::theme(true);
-    el().w(width.into())
-        .h(6.0)
-        .radius(3.0)
-        .fill(t.control_off)
-        .child(
-            el().key("done")
-                .size((width * ratio.clamp(0.0, 1.0)).into(), 6.0)
-                .radius(3.0)
-                .fill(tok::accent(0, true)),
-        )
+    el().w(width).h(6.0).radius(3.0).fill(t.control_off).child(
+        el().key("done")
+            .size(width * ratio.clamp(0.0, 1.0), 6.0)
+            .radius(3.0)
+            .fill(tok::accent(0, true)),
+    )
 }

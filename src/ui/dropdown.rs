@@ -141,7 +141,7 @@ pub fn overlay(s: &State) -> Option<El<State>> {
         .anchored(menu.key(), Side::Bottom, Align::Start, 4.0)
         .modal(true, |s: &mut State| s.menu = None)
         .dir(s.settings.language.direction())
-        .w(menu.width() as f64)
+        .w(menu.width())
         .padding(4.0)
         .gap(2.0)
         .radius(radius::SM)
