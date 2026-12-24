@@ -119,6 +119,7 @@
   "watermark.no_text": "Type the watermark text",
   "watermark.none": "None",
   "watermark.note": "Drag the watermark on the video to place it. Enter applies typed text. Clips are re-encoded.",
+  "watermark.remove": "Remove",
   "watermark.opacity": "Opacity",
   "watermark.position": "Position",
   "watermark.prepare_failed": "Could not prepare the watermark: {e}",

@@ -119,6 +119,7 @@
   "watermark.no_text": "متن واترمارک را بنویسید",
   "watermark.none": "بدون واترمارک",
   "watermark.note": "واترمارک را روی ویدیو بکشید تا جابه‌جا شود. متن با Enter اعمال می‌شود. کلیپ دوباره انکود می‌شود.",
+  "watermark.remove": "حذف",
   "watermark.opacity": "شفافیت",
   "watermark.position": "جایگاه",
   "watermark.prepare_failed": "آماده‌سازی واترمارک ناموفق بود: {e}",

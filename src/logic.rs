@@ -80,6 +80,12 @@ pub fn is_video_file(path: &Path) -> bool {
 }
 
 /// `XDG_DOWNLOAD_DIR` from the `user-dirs.dirs` file (the folder name may be localized).
+/// Absolute on every platform: drive-absolute (`C:\...`, `\\server\...`) or
+/// root-relative (`/data/dl`), which Rust treats as non-absolute on Windows.
+pub fn is_absolute(path: &Path) -> bool {
+    path.is_absolute() || path.as_os_str().to_string_lossy().starts_with('/')
+}
+
 pub fn parse_user_dirs(content: &str, home: &Path) -> Option<PathBuf> {
     let value = content
         .lines()
@@ -91,7 +97,7 @@ pub fn parse_user_dirs(content: &str, home: &Path) -> Option<PathBuf> {
         Some(rest) => Some(rest.trim_start_matches('/'))
             .filter(|rest| !rest.is_empty())
             .map(|rest| home.join(rest)),
-        None => Some(PathBuf::from(value)).filter(|p| p.is_absolute()),
+        None => Some(PathBuf::from(value)).filter(|p| is_absolute(p)),
     }
 }
 
