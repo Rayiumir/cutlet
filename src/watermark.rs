@@ -10,6 +10,45 @@ pub enum Kind {
     Image,
 }
 
+impl Kind {
+    pub const ALL: &[Kind] = &[Kind::Text, Kind::Image];
+}
+
+pub const OPACITIES: &[u8] = &[25, 50, 75, 100];
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Position {
+    #[default]
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+    Center,
+    Custom,
+}
+
+impl Position {
+    pub const PRESETS: &[Position] = &[
+        Position::TopLeft,
+        Position::TopRight,
+        Position::BottomLeft,
+        Position::BottomRight,
+        Position::Center,
+    ];
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Size {
+    #[default]
+    Small,
+    Medium,
+    Large,
+}
+
+impl Size {
+    pub const ALL: &[Size] = &[Size::Small, Size::Medium, Size::Large];
+}
+
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Overlay;
 
@@ -31,6 +70,9 @@ pub struct Watermark {
     pub kind: Kind,
     pub text: String,
     pub image: String,
+    pub opacity: u8,
+    pub position: Position,
+    pub size: Size,
 }
 
 impl Watermark {
@@ -40,6 +82,12 @@ impl Watermark {
             kind: Kind::default(),
             text: text.to_owned(),
             image: String::new(),
+            opacity: mark
+                .get("opacity")
+                .and_then(Value::as_u64)
+                .map_or(0, |o| o as u8),
+            position: Position::default(),
+            size: Size::default(),
         }
     }
 
