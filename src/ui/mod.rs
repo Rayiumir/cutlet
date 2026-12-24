@@ -155,7 +155,7 @@ fn with_ytdlp<T>(
     work(&bin?)
 }
 
-fn tabs(s: &State) -> El<State> {
+fn tabs(s: &State) -> El {
     let tab = |key: &str, label: &str, icon, which: Tab| {
         tab_button(key, label, icon, s.tab == which)
             .on_press(move |s: &mut State| s.switch_tab(which))
@@ -184,7 +184,7 @@ fn tabs(s: &State) -> El<State> {
         ))
 }
 
-fn status_line(s: &State) -> El<State> {
+fn status_line(s: &State) -> El {
     let t = tok::theme(true);
     let (message, color) = match (&s.ytdlp_progress, &s.status) {
         (Some(percent), _) => (
@@ -206,7 +206,7 @@ fn status_line(s: &State) -> El<State> {
     )
 }
 
-pub fn view(s: &State, cx: &mut Cx<State>) -> El<State> {
+pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = tok::theme(true);
     let body = match s.tab {
         Tab::Editor => editor::view(s, cx.window_size()),
@@ -234,7 +234,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El<State> {
 }
 
 /// Shortcuts apply only in the editor and when no field has focus.
-pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx<State>) -> bool {
+pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.tab != Tab::Editor || s.menu.is_some() || tx.text_focused() {
         return false;
     }

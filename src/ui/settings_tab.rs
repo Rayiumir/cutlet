@@ -95,7 +95,7 @@ impl State {
         }
     }
 
-    fn browse(&mut self, tx: &mut Tx<State>, set: fn(&mut Form) -> &mut TextEdit) {
+    fn browse(&mut self, tx: &mut Tx, set: fn(&mut Form) -> &mut TextEdit) {
         let options = FileDialogOptions {
             title: tr!("settings_tab.choose_folder").into(),
             ..Default::default()
@@ -108,7 +108,7 @@ impl State {
     }
 }
 
-pub fn view(s: &State) -> El<State> {
+pub fn view(s: &State) -> El {
     let t = tok::theme(true);
     let note = |message: String| {
         text(message)
