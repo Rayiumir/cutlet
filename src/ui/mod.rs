@@ -155,7 +155,7 @@ fn with_ytdlp<T>(
     work(&bin?)
 }
 
-fn tabs(s: &State) -> El {
+fn tabs(s: &State) -> El<State> {
     let tab = |key: &str, label: &str, icon, which: Tab| {
         tab_button(key, label, icon, s.tab == which)
             .on_press(move |s: &mut State| s.switch_tab(which))
@@ -184,7 +184,7 @@ fn tabs(s: &State) -> El {
         ))
 }
 
-fn status_line(s: &State) -> El {
+fn status_line(s: &State) -> El<State> {
     let t = tok::theme(true);
     let (message, color) = match (&s.ytdlp_progress, &s.status) {
         (Some(percent), _) => (
@@ -206,7 +206,7 @@ fn status_line(s: &State) -> El {
     )
 }
 
-pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+pub fn view(s: &State, cx: &mut Cx<State>) -> El<State> {
     let t = tok::theme(true);
     let body = match s.tab {
         Tab::Editor => editor::view(s, cx.window_size()),
@@ -221,7 +221,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .fill(t.bg)
         .dir(s.settings.language.direction())
         // Dragging and dropping a video file onto the window
-        .on_drop_files(|s: &mut State, paths, _| s.dropped(paths))
+        .on_drop_files(|s: &mut State, paths, _| s.dropped(&paths))
         // Space always toggles play/pause in the editor, even when a button has focus.
         .on_key_preview(|s: &mut State, ev, tx| {
             let space = matches!(&ev.key, Key::Text(k) if k == " ");
@@ -234,7 +234,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 }
 
 /// Shortcuts apply only in the editor and when no field has focus.
-pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx<State>) -> bool {
     if s.tab != Tab::Editor || s.menu.is_some() || tx.text_focused() {
         return false;
     }
