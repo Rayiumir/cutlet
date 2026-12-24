@@ -73,7 +73,6 @@ pub fn parse_proxy(input: &str) -> Result<Option<String>, &'static str> {
 /// Extensions that the editor and library recognize.
 pub const VIDEO_EXTENSIONS: &[&str] = &["mp4", "mkv", "webm", "mov", "ts", "m4v", "flv", "avi"];
 
-#[allow(dead_code)]
 pub fn is_video_file(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
@@ -483,7 +482,6 @@ mod tests {
         assert_eq!(age(0, 3 * 86_400 + 5), "3 days ago");
     }
 
-    #[cfg(unix)]
     #[test]
     fn user_dirs_and_download_progress() {
         let home = Path::new("/home/u");

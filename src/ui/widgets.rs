@@ -13,7 +13,7 @@ fn white() -> Color {
     rune::oklch(1.0, 0.0, 0.0)
 }
 
-fn base(key: &str, label: &str, fill: Color) -> El<State> {
+fn base(key: &str, label: &str, fill: Color) -> El {
     row()
         .key(key.to_owned())
         .role("button")
@@ -28,7 +28,7 @@ fn base(key: &str, label: &str, fill: Color) -> El<State> {
         .press_scale(0.97)
 }
 
-fn content(mut button: El<State>, label: &str, glyph: &'static Icon, color: Color) -> El<State> {
+fn content(mut button: El, label: &str, glyph: &'static Icon, color: Color) -> El {
     // Logical order (icon, then text); in Persian, Rune mirrors it by itself.
     button = button.child(icon(glyph, 16.0).color(color));
     if !label.is_empty() {
@@ -43,12 +43,12 @@ fn content(mut button: El<State>, label: &str, glyph: &'static Icon, color: Colo
     button
 }
 
-pub fn button(key: &str, label: &str, glyph: &'static Icon) -> El<State> {
+pub fn button(key: &str, label: &str, glyph: &'static Icon) -> El {
     let t = tok::theme(true);
     content(base(key, label, t.control_off), label, glyph, t.text)
 }
 
-pub fn primary(key: &str, label: &str, glyph: &'static Icon) -> El<State> {
+pub fn primary(key: &str, label: &str, glyph: &'static Icon) -> El {
     content(
         base(key, label, tok::accent(0, true)),
         label,
@@ -58,8 +58,7 @@ pub fn primary(key: &str, label: &str, glyph: &'static Icon) -> El<State> {
 }
 
 /// Icon-only button; `label` is for screen readers and the tooltip.
-#[expect(dead_code)]
-pub fn icon_button(key: &str, label: &str, glyph: &'static Icon) -> El<State> {
+pub fn icon_button(key: &str, label: &str, glyph: &'static Icon) -> El {
     let t = tok::theme(true);
     base(key, label, t.control_off)
         .help(label.to_owned())
@@ -68,7 +67,7 @@ pub fn icon_button(key: &str, label: &str, glyph: &'static Icon) -> El<State> {
         .child(icon(glyph, 18.0).color(t.text))
 }
 
-pub fn tab_button(key: &str, label: &str, glyph: &'static Icon, active: bool) -> El<State> {
+pub fn tab_button(key: &str, label: &str, glyph: &'static Icon, active: bool) -> El {
     let t = tok::theme(true);
     let (fill, color) = match active {
         true => (tok::accent(0, true), white()),
@@ -77,12 +76,7 @@ pub fn tab_button(key: &str, label: &str, glyph: &'static Icon, active: bool) ->
     content(base(key, label, fill).h(40.0).px(18.0), label, glyph, color)
 }
 
-pub fn field(
-    edit: &TextEdit,
-    key: &str,
-    hint: &str,
-    get: fn(&mut State) -> &mut TextEdit,
-) -> El<State> {
+pub fn field(edit: &TextEdit, key: &str, hint: &str, get: fn(&mut State) -> &mut TextEdit) -> El {
     let t: Theme = tok::theme(true);
     text_input(edit, type_::BODY)
         .key(key.to_owned())
@@ -105,12 +99,11 @@ pub fn ltr_field(
     key: &str,
     hint: &str,
     get: fn(&mut State) -> &mut TextEdit,
-) -> El<State> {
+) -> El {
     field(edit, key, hint, get).dir(Direction::Ltr)
 }
 
-#[expect(dead_code)]
-pub fn labelled(label: &str, child: El<State>) -> El<State> {
+pub fn labelled(label: &str, child: El) -> El {
     let t = tok::theme(true);
     col()
         .w_full()
@@ -123,7 +116,7 @@ pub fn labelled(label: &str, child: El<State>) -> El<State> {
         .child(child)
 }
 
-pub fn card(key: &str) -> El<State> {
+pub fn card(key: &str) -> El {
     let t = tok::theme(true);
     col()
         .key(key.to_owned())
@@ -134,16 +127,12 @@ pub fn card(key: &str) -> El<State> {
 }
 
 /// Progress bar; `width` is the bar's fixed width.
-pub fn progress_bar(ratio: f32, width: f32) -> El<State> {
+pub fn progress_bar(ratio: f32, width: f32) -> El {
     let t = tok::theme(true);
-    el().w(width.into())
-        .h(6.0)
-        .radius(3.0)
-        .fill(t.control_off)
-        .child(
-            el().key("done")
-                .size((width * ratio.clamp(0.0, 1.0)).into(), 6.0)
-                .radius(3.0)
-                .fill(tok::accent(0, true)),
-        )
+    el().w(width).h(6.0).radius(3.0).fill(t.control_off).child(
+        el().key("done")
+            .size(width * ratio.clamp(0.0, 1.0), 6.0)
+            .radius(3.0)
+            .fill(tok::accent(0, true)),
+    )
 }
