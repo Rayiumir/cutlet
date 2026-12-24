@@ -285,12 +285,20 @@ impl<S> AppHandle<S> {
 }
 
 pub struct App<S> {
+    state: Option<S>,
+    view: fn(&S, &mut Cx<S>) -> El<S>,
+    handle: AppHandle<S>,
     _marker: std::marker::PhantomData<S>,
 }
 
 impl<S> App<S> {
-    pub fn new(_spec: AppSpec<'_, S>) -> Self {
+    pub fn new(spec: AppSpec<'_, S>) -> Self {
         Self {
+            state: None,
+            view: spec.view,
+            handle: AppHandle {
+                _marker: std::marker::PhantomData,
+            },
             _marker: std::marker::PhantomData,
         }
     }
@@ -301,21 +309,31 @@ impl<S> App<S> {
         }
     }
 
-    pub fn init<F>(self, _f: F) -> Self
+    pub fn init<F>(mut self, f: F) -> Self
     where
         F: FnOnce() -> S,
     {
+        self.state = Some(f());
         self
     }
 
-    pub fn on_ready<F>(self, _f: F) -> Self
+    pub fn on_ready<F>(self, mut f: F) -> Self
     where
         F: FnMut(&AppHandle<S>),
     {
+        f(&self.handle);
         self
     }
 
-    pub fn run(self) {}
+    pub fn run(self) {
+        if let Some(ref state) = self.state {
+            let mut cx = Cx {
+                _marker: std::marker::PhantomData,
+            };
+            (self.view)(state, &mut cx);
+        }
+        println!("Cutlet is running (stub mode: real rune GUI not available)");
+    }
 }
 
 pub struct AppSpec<'a, S> {
@@ -324,6 +342,7 @@ pub struct AppSpec<'a, S> {
     pub families: (&'a str, &'a str),
     pub scenes: &'a [(&'a str, fn(&mut S))],
     pub on_key: Option<fn(&mut S, &KeyEvent, &mut Tx<S>) -> bool>,
+    pub view: fn(&S, &mut Cx<S>) -> El<S>,
     _marker: std::marker::PhantomData<S>,
 }
 
@@ -332,7 +351,7 @@ impl<'a, S> AppSpec<'a, S> {
         _name: &str,
         _size: (f64, f64),
         _init: impl FnMut() -> S,
-        _view: fn(&S, &mut Cx<S>) -> El<S>,
+        view: fn(&S, &mut Cx<S>) -> El<S>,
     ) -> Self {
         Self {
             min_size: None,
@@ -340,6 +359,7 @@ impl<'a, S> AppSpec<'a, S> {
             families: ("", ""),
             scenes: &[],
             on_key: None,
+            view,
             _marker: std::marker::PhantomData,
         }
     }
