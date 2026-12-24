@@ -2,8 +2,6 @@
 //! (local socket); the frames are shown in the window itself and the audio is played by `ffplay -nodisp`.
 //! Stopping means closing both processes; resuming means starting again from the same time.
 
-#![allow(dead_code)]
-
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::{Child, ChildStdin, Stdio};

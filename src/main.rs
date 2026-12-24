@@ -1,6 +1,7 @@
 //! Cutlet: download Kick videos and make clips offline.
 
 #![forbid(unsafe_code)]
+#![allow(dead_code)]
 
 // Before the others, so the `tr!` macros are visible everywhere.
 #[macro_use]

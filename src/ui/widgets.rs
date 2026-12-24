@@ -58,7 +58,6 @@ pub fn primary(key: &str, label: &str, glyph: &'static Icon) -> El<State> {
 }
 
 /// Icon-only button; `label` is for screen readers and the tooltip.
-#[expect(dead_code)]
 pub fn icon_button(key: &str, label: &str, glyph: &'static Icon) -> El<State> {
     let t = tok::theme(true);
     base(key, label, t.control_off)
@@ -109,7 +108,6 @@ pub fn ltr_field(
     field(edit, key, hint, get).dir(Direction::Ltr)
 }
 
-#[expect(dead_code)]
 pub fn labelled(label: &str, child: El<State>) -> El<State> {
     let t = tok::theme(true);
     col()

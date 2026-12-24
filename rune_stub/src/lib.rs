@@ -31,6 +31,7 @@ pub mod tok {
     pub mod type_ {
         pub const LABEL: &str = "label";
         pub const BODY: &str = "body";
+        pub const TITLE: &str = "title";
     }
 
     pub mod radius {
@@ -52,6 +53,11 @@ pub struct Icon {
     pub name: &'static str,
     pub view: f64,
     pub body: &'static str,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FileDialogOptions {
+    pub title: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -111,6 +117,26 @@ pub enum Direction {
     Rtl,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Align {
+    Start,
+    Center,
+    End,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+
+pub mod labels {
+    pub fn set_locale(_: &str) {}
+    pub fn set_direction(_: crate::Direction) {}
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScrollSpec {
     pub stick_bottom: bool,
@@ -161,6 +187,12 @@ pub struct Tx;
 impl Tx {
     pub fn text_focused(&self) -> bool {
         false
+    }
+
+    pub fn open_folder<F>(&mut self, _options: FileDialogOptions, _callback: F)
+    where
+        F: FnMut(Result<Option<std::path::PathBuf>, String>),
+    {
     }
 }
 
@@ -397,6 +429,18 @@ impl<S> El<S> {
     }
 
     pub fn scroll(self, _: ScrollSpec) -> Self {
+        self
+    }
+
+    pub fn anchored(self, _: impl Into<String>, _: Side, _: Align, _: f64) -> Self {
+        self
+    }
+
+    pub fn modal(self, _: bool, _: impl FnMut(&mut S)) -> Self {
+        self
+    }
+
+    pub fn hover(self, _: Color) -> Self {
         self
     }
 
