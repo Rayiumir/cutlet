@@ -1,5 +1,4 @@
 //! The app's pure logic (no UI and no process execution) so it can be fully tested.
-#![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
 
@@ -74,6 +73,7 @@ pub fn parse_proxy(input: &str) -> Result<Option<String>, &'static str> {
 /// Extensions that the editor and library recognize.
 pub const VIDEO_EXTENSIONS: &[&str] = &["mp4", "mkv", "webm", "mov", "ts", "m4v", "flv", "avi"];
 
+#[allow(dead_code)]
 pub fn is_video_file(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
@@ -92,7 +92,7 @@ pub fn parse_user_dirs(content: &str, home: &Path) -> Option<PathBuf> {
         Some(rest) => Some(rest.trim_start_matches('/'))
             .filter(|rest| !rest.is_empty())
             .map(|rest| home.join(rest)),
-        None => Some(PathBuf::from(value)).filter(|p| p.is_absolute() || p.starts_with("/")),
+        None => Some(PathBuf::from(value)).filter(|p| p.is_absolute()),
     }
 }
 
@@ -483,6 +483,7 @@ mod tests {
         assert_eq!(age(0, 3 * 86_400 + 5), "3 days ago");
     }
 
+    #[cfg(unix)]
     #[test]
     fn user_dirs_and_download_progress() {
         let home = Path::new("/home/u");

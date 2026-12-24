@@ -151,6 +151,7 @@ fn load_direct(url: &str, proxy: Option<&str>) -> Result<Video, String> {
 }
 
 /// An RGBA frame at time `at`.
+#[allow(dead_code)]
 pub fn frame(stream: &Stream, at: f64, proxy: Option<&str>) -> Result<Vec<u8>, String> {
     let bin = tool("FFMPEG", "ffmpeg");
     let scale = format!(
@@ -183,6 +184,7 @@ pub fn frame(stream: &Stream, at: f64, proxy: Option<&str>) -> Result<Vec<u8>, S
 }
 
 /// A video on disk for the offline editor.
+#[allow(dead_code)]
 pub fn open_local(path: &Path) -> Result<Video, String> {
     if !path.is_file() {
         return Err(tr!("jobs.file_not_found").into());

@@ -3,6 +3,8 @@
 use rune::tok::{self, Theme, radius, type_};
 use rune::{Color, Direction, El, Icon, TextEdit, col, el, icon, row, text, text_input};
 
+use super::State;
+
 pub fn error_color() -> Color {
     rune::oklch(0.68, 0.18, 25.0)
 }
@@ -11,7 +13,7 @@ fn white() -> Color {
     rune::oklch(1.0, 0.0, 0.0)
 }
 
-fn base<S>(key: &str, label: &str, fill: Color) -> El<S> {
+fn base(key: &str, label: &str, fill: Color) -> El<State> {
     row()
         .key(key.to_owned())
         .role("button")
@@ -26,7 +28,7 @@ fn base<S>(key: &str, label: &str, fill: Color) -> El<S> {
         .press_scale(0.97)
 }
 
-fn content<S>(mut button: El<S>, label: &str, glyph: &'static Icon, color: Color) -> El<S> {
+fn content(mut button: El<State>, label: &str, glyph: &'static Icon, color: Color) -> El<State> {
     // Logical order (icon, then text); in Persian, Rune mirrors it by itself.
     button = button.child(icon(glyph, 16.0).color(color));
     if !label.is_empty() {
@@ -41,12 +43,12 @@ fn content<S>(mut button: El<S>, label: &str, glyph: &'static Icon, color: Color
     button
 }
 
-pub fn button<S>(key: &str, label: &str, glyph: &'static Icon) -> El<S> {
+pub fn button(key: &str, label: &str, glyph: &'static Icon) -> El<State> {
     let t = tok::theme(true);
     content(base(key, label, t.control_off), label, glyph, t.text)
 }
 
-pub fn primary<S>(key: &str, label: &str, glyph: &'static Icon) -> El<S> {
+pub fn primary(key: &str, label: &str, glyph: &'static Icon) -> El<State> {
     content(
         base(key, label, tok::accent(0, true)),
         label,
@@ -56,7 +58,8 @@ pub fn primary<S>(key: &str, label: &str, glyph: &'static Icon) -> El<S> {
 }
 
 /// Icon-only button; `label` is for screen readers and the tooltip.
-pub fn icon_button<S>(key: &str, label: &str, glyph: &'static Icon) -> El<S> {
+#[expect(dead_code)]
+pub fn icon_button(key: &str, label: &str, glyph: &'static Icon) -> El<State> {
     let t = tok::theme(true);
     base(key, label, t.control_off)
         .help(label.to_owned())
@@ -65,7 +68,7 @@ pub fn icon_button<S>(key: &str, label: &str, glyph: &'static Icon) -> El<S> {
         .child(icon(glyph, 18.0).color(t.text))
 }
 
-pub fn tab_button<S>(key: &str, label: &str, glyph: &'static Icon, active: bool) -> El<S> {
+pub fn tab_button(key: &str, label: &str, glyph: &'static Icon, active: bool) -> El<State> {
     let t = tok::theme(true);
     let (fill, color) = match active {
         true => (tok::accent(0, true), white()),
@@ -74,7 +77,12 @@ pub fn tab_button<S>(key: &str, label: &str, glyph: &'static Icon, active: bool)
     content(base(key, label, fill).h(40.0).px(18.0), label, glyph, color)
 }
 
-pub fn field<S>(edit: &TextEdit, key: &str, hint: &str, get: fn(&mut S) -> &mut TextEdit) -> El<S> {
+pub fn field(
+    edit: &TextEdit,
+    key: &str,
+    hint: &str,
+    get: fn(&mut State) -> &mut TextEdit,
+) -> El<State> {
     let t: Theme = tok::theme(true);
     text_input(edit, type_::BODY)
         .key(key.to_owned())
@@ -92,16 +100,17 @@ pub fn field<S>(edit: &TextEdit, key: &str, hint: &str, get: fn(&mut S) -> &mut 
 }
 
 /// Path, link or time field: stays left-to-right in the Persian UI too.
-pub fn ltr_field<S>(
+pub fn ltr_field(
     edit: &TextEdit,
     key: &str,
     hint: &str,
-    get: fn(&mut S) -> &mut TextEdit,
-) -> El<S> {
+    get: fn(&mut State) -> &mut TextEdit,
+) -> El<State> {
     field(edit, key, hint, get).dir(Direction::Ltr)
 }
 
-pub fn labelled<S>(label: &str, child: El<S>) -> El<S> {
+#[expect(dead_code)]
+pub fn labelled(label: &str, child: El<State>) -> El<State> {
     let t = tok::theme(true);
     col()
         .w_full()
@@ -114,7 +123,7 @@ pub fn labelled<S>(label: &str, child: El<S>) -> El<S> {
         .child(child)
 }
 
-pub fn card<S>(key: &str) -> El<S> {
+pub fn card(key: &str) -> El<State> {
     let t = tok::theme(true);
     col()
         .key(key.to_owned())
@@ -125,15 +134,15 @@ pub fn card<S>(key: &str) -> El<S> {
 }
 
 /// Progress bar; `width` is the bar's fixed width.
-pub fn progress_bar<S>(ratio: f32, width: f32) -> El<S> {
+pub fn progress_bar(ratio: f32, width: f32) -> El<State> {
     let t = tok::theme(true);
-    el().w(width as f64)
+    el().w(width.into())
         .h(6.0)
         .radius(3.0)
         .fill(t.control_off)
         .child(
             el().key("done")
-                .size(width as f64 * ratio.clamp(0.0, 1.0) as f64, 6.0)
+                .size((width * ratio.clamp(0.0, 1.0)).into(), 6.0)
                 .radius(3.0)
                 .fill(tok::accent(0, true)),
         )

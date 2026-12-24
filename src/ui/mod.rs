@@ -7,7 +7,7 @@ mod settings_tab;
 mod widgets;
 
 use rune::tok::{self, type_};
-use rune::{AppHandle, Cx, Direction, El, Key, KeyEvent, Tx, col, el, row, text};
+use rune::{AppHandle, Cx, El, Key, KeyEvent, Tx, col, el, row, text};
 
 use crate::i18n::{self, Lang};
 use crate::icons;
@@ -38,6 +38,7 @@ pub struct State {
     pub settings: Settings,
     pub download: download::Download,
     pub editor: editor::Editor,
+    #[expect(dead_code)]
     pub form: settings_tab::Form,
     /// yt-dlp download percentage, while in progress.
     pub ytdlp_progress: Option<u8>,
@@ -61,7 +62,7 @@ impl State {
             status: Status::Idle,
             form: settings_tab::Form::new(&settings),
             settings,
-            download: download::Download,
+            download: download::Download::default(),
             editor,
             ytdlp_progress: None,
             handle,
@@ -93,6 +94,7 @@ impl State {
     }
 
     /// A language change is applied and saved immediately.
+    #[expect(dead_code)]
     pub fn set_language(&mut self, language: Lang) {
         self.settings.language = language;
         i18n::set(language);
@@ -131,30 +133,23 @@ impl State {
                 s.status = match &result {
                     Ok(_) => Status::Done(tr!("app.yt_dlp_is_ready").into()),
                     Err(e) => Status::Error(e.clone()),
-                };
+                }
             });
         });
     }
 
     pub fn refresh_library(&mut self) {}
-
     pub fn apply_settings(&mut self) -> bool {
         true
     }
-
     pub fn pause(&mut self) {}
-
     pub fn save_settings(&mut self) {}
-
     pub fn dropped(&mut self, _paths: Vec<std::path::PathBuf>) {}
-
     pub fn mark_start(&mut self) {}
-
     pub fn mark_end(&mut self) {}
-
     pub fn toggle_play(&mut self) {}
-
-    pub fn step(&mut self, _delta: f64) {}
+    pub fn step(&mut self, _seconds: f64) {}
+    pub fn open_folder(&mut self, _dir: std::path::PathBuf) {}
 }
 
 /// Sends yt-dlp's download progress to the UI.
@@ -239,9 +234,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El<State> {
         .padding(16.0)
         .gap(10.0)
         .fill(t.bg)
-        .dir(match s.settings.language.direction() {
-            crate::i18n::Direction::Ltr => Direction::Ltr,
-            crate::i18n::Direction::Rtl => Direction::Rtl,
+        .dir(if s.settings.language.direction() == i18n::Direction::Rtl {
+            rune::Direction::Rtl
+        } else {
+            rune::Direction::Ltr
         })
         // Dragging and dropping a video file onto the window
         .on_drop_files(|s: &mut State, paths, _| s.dropped(paths))
@@ -253,7 +249,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El<State> {
         .child(tabs(s))
         .child(status_line(s))
         .child(body)
-        .children(dropdown::overlay(s))
+        .children(Some(dropdown::overlay(s)))
 }
 
 /// Shortcuts apply only in the editor and when no field has focus.

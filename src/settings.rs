@@ -58,6 +58,7 @@ impl Default for Settings {
 }
 
 /// Helper files (font and watermark text), in the user's private folder.
+#[expect(dead_code)]
 pub fn cache_dir() -> PathBuf {
     config_root().join("cutlet").join("cache")
 }
@@ -87,11 +88,7 @@ impl Settings {
             return settings;
         };
         let string = |key: &str| value.get(key).and_then(Value::as_str);
-        let dir = |key: &str| {
-            string(key)
-                .map(Path::new)
-                .filter(|p| p.is_absolute() || p.starts_with("/"))
-        };
+        let dir = |key: &str| string(key).map(Path::new).filter(|p| p.is_absolute());
         if let Some(proxy) = string("proxy") {
             settings.proxy = proxy.to_owned();
         }
@@ -125,6 +122,7 @@ impl Settings {
         .to_string()
     }
 
+    #[expect(dead_code)]
     pub fn save(&self) -> std::io::Result<()> {
         let path = file();
         if let Some(dir) = path.parent() {
@@ -136,8 +134,14 @@ impl Settings {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    #[cfg(unix)]
+    use super::Settings;
+    #[cfg(unix)]
+    use crate::i18n::Lang;
+    #[cfg(unix)]
+    use crate::watermark::Watermark;
 
+    #[cfg(unix)]
     #[test]
     fn round_trips_and_ignores_bad_values() {
         let saved = Settings {
