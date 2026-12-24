@@ -114,7 +114,6 @@ impl State {
         let mut options = FileDialogOptions {
             title: tr!("editor.add_video").into(),
             directory: Some(self.settings.download_dir.clone()).filter(|d| d.is_dir()),
-            ..Default::default()
         };
         options = options.filter("Video", VIDEO_EXTENSIONS);
         tx.open_file(options, |s: &mut State, result, _| match result {
