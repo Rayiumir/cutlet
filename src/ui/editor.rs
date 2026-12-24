@@ -171,6 +171,16 @@ impl State {
         self.refresh_sprite();
     }
 
+    /// Removes the watermark entirely and resets the options to their initial state.
+    pub fn remove_watermark(&mut self) {
+        self.settings.watermark = Watermark::default();
+        self.editor.logo = TextEdit::new("");
+        self.editor.caption = TextEdit::new("");
+        self.editor.drag_from = None;
+        self.menu = None;
+        self.watermark_changed();
+    }
+
     /// Builds the watermark image in the background. Incomplete input means no image.
     fn refresh_sprite(&mut self) {
         self.editor.sprite_id += 1;
@@ -790,7 +800,14 @@ fn watermark_section(s: &State) -> El<State> {
         .key("watermark-section")
         .w_full()
         .gap(12.0)
-        .child(choice(tr!("watermark.type"), Menu::WatermarkKind));
+        .child(labelled(
+            tr!("watermark.type"),
+            time_row(
+                dropdown::trigger(s, Menu::WatermarkKind),
+                icon_button("remove-watermark", tr!("watermark.remove"), &icons::CANCEL)
+                    .on_press(State::remove_watermark),
+            ),
+        ));
     section = match kind {
         Kind::None => return section,
         Kind::Image => section.child(labelled(

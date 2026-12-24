@@ -165,7 +165,7 @@ impl State {
                     progress.update(move |s, _| {
                         if let Some(active) = &mut s.download.active {
                             active.ratio = ratio;
-                            active.speed = speed.clone();
+                            active.speed = speed;
                         }
                     });
                 }
