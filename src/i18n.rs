@@ -65,7 +65,7 @@ impl Lang {
     }
 }
 
-// Messages are also built from worker threads (download, playback).
+// Messages are also built from worker threads (updates, playback).
 static CURRENT: AtomicUsize = AtomicUsize::new(0);
 
 pub fn set(lang: Lang) {
@@ -116,7 +116,7 @@ macro_rules! tr {
     };
 }
 
-/// Text with a value: `trf!("logic.days_ago", days = 3)`
+/// Text with a value: `trf!("update.downloading", percent = 3)`
 macro_rules! trf {
     ($key:literal $(, $name:ident = $value:expr)* $(,)?) => {
         $crate::i18n::fill(

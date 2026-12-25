@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use crate::jobs::{command, last_line, spawn_error, tool};
+use crate::jobs::{last_line, spawn_error, tool};
 
 pub const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp"];
 
@@ -360,7 +360,7 @@ impl Watermark {
 /// A raw frame from ffmpeg.
 fn render_frame(args: &[&str], pixel_format: &str) -> Result<Vec<u8>, String> {
     let bin = tool("FFMPEG", "ffmpeg");
-    let out = command(&bin, None)
+    let out = std::process::Command::new(&bin)
         .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
         .args(args)
         .args([

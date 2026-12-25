@@ -1,4 +1,4 @@
-//! Running yt-dlp and ffmpeg. All functions are blocking and are called off the UI thread.
+//! Running ffmpeg. All functions are blocking and are called off the UI thread.
 
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -14,25 +14,6 @@ pub const PREVIEW_H: u32 = 540;
 
 pub(crate) fn tool(env: &str, default: &str) -> String {
     std::env::var(env).unwrap_or_else(|_| default.into())
-}
-
-/// Builds the command with the proxy. It is passed through an environment variable so that yt-dlp and
-/// the ffmpeg tools (including playlists and HLS segments) behave the same.
-pub(crate) fn command(bin: &str, proxy: Option<&str>) -> Command {
-    let mut cmd = Command::new(bin);
-    if let Some(proxy) = proxy {
-        for key in [
-            "http_proxy",
-            "https_proxy",
-            "HTTP_PROXY",
-            "HTTPS_PROXY",
-            "ALL_PROXY",
-        ] {
-            cmd.env(key, proxy);
-        }
-        cmd.env_remove("all_proxy");
-    }
-    cmd
 }
 
 pub(crate) fn spawn_error(name: &str, e: std::io::Error) -> String {
@@ -53,13 +34,13 @@ pub(crate) fn last_line(bytes: &[u8]) -> String {
 }
 
 /// An RGBA frame at time `at`.
-pub fn frame(stream: &Stream, at: f64, proxy: Option<&str>) -> Result<Vec<u8>, String> {
+pub fn frame(stream: &Stream, at: f64) -> Result<Vec<u8>, String> {
     let bin = tool("FFMPEG", "ffmpeg");
     let scale = format!(
         "scale={PREVIEW_W}:{PREVIEW_H}:force_original_aspect_ratio=decrease,\
          pad={PREVIEW_W}:{PREVIEW_H}:(ow-iw)/2:(oh-ih)/2"
     );
-    let mut cmd = command(&bin, proxy);
+    let mut cmd = Command::new(&bin);
     cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin"])
         .args(["-rw_timeout", "20000000"])
         .args(logic::input_args(stream, at));
@@ -84,9 +65,9 @@ pub fn frame(stream: &Stream, at: f64, proxy: Option<&str>) -> Result<Vec<u8>, S
     }
 }
 
-fn load_direct(url: &str, proxy: Option<&str>) -> Result<Video, String> {
+fn load_direct(url: &str) -> Result<Video, String> {
     let bin = tool("FFPROBE", "ffprobe");
-    let out = command(&bin, proxy)
+    let out = Command::new(&bin)
         .args(["-v", "error", "-rw_timeout", "20000000"])
         .args(["-show_entries", "format=duration", "-of", "csv=p=0", url])
         .output()
@@ -117,7 +98,7 @@ pub fn open_local(path: &Path) -> Result<Video, String> {
         return Err(tr!("jobs.file_not_found").into());
     }
     let path_text = path.to_str().ok_or(tr!("jobs.invalid_file_path"))?;
-    let mut video = load_direct(path_text, None)?;
+    let mut video = load_direct(path_text)?;
     video.size = dimensions(path_text);
     video.title = path
         .file_stem()
@@ -128,7 +109,7 @@ pub fn open_local(path: &Path) -> Result<Video, String> {
 /// Image dimensions as displayed (ffmpeg applies the rotation of a rotated phone video
 /// by itself).
 fn dimensions(path: &str) -> Option<(u32, u32)> {
-    let out = command(&tool("FFPROBE", "ffprobe"), None)
+    let out = Command::new(tool("FFPROBE", "ffprobe"))
         .args(["-v", "error", "-select_streams", "v:0"])
         .args([
             "-show_entries",
@@ -158,7 +139,6 @@ pub struct ClipRequest {
     pub exact: bool,
     pub dir: PathBuf,
     pub name: String,
-    pub proxy: Option<String>,
     pub watermark: Option<Overlay>,
 }
 
@@ -192,7 +172,7 @@ fn run_ffmpeg(
     progress: &mut impl FnMut(f32),
 ) -> Result<(), String> {
     let bin = tool("FFMPEG", "ffmpeg");
-    let mut child = command(&bin, req.proxy.as_deref())
+    let mut child = Command::new(&bin)
         .args(["-rw_timeout", "30000000"])
         .args(logic::clip_args(
             &req.stream,
@@ -278,7 +258,7 @@ mod tests {
             url: playlist.to_string_lossy().into_owned(),
             headers: vec![],
         };
-        assert!(frame(&stream, 5.0, None).is_ok());
+        assert!(frame(&stream, 5.0).is_ok());
         for exact in [false, true] {
             let req = ClipRequest {
                 stream: stream.clone(),
@@ -287,12 +267,11 @@ mod tests {
                 exact,
                 dir: dir.clone(),
                 name: "کلیپ تست".into(),
-                proxy: None,
                 watermark: None,
             };
             let mut last = 0.0;
             let out = export(&req, &Arc::default(), |p| last = p).unwrap();
-            let probe = load_direct(out.to_str().unwrap(), None).unwrap();
+            let probe = load_direct(out.to_str().unwrap()).unwrap();
             assert!((probe.duration - 6.0).abs() < 0.5, "{}", probe.duration);
             assert!(last > 0.8, "{last}");
         }
@@ -362,7 +341,6 @@ mod tests {
                     exact: false,
                     dir: dir.join("out"),
                     name: format!("{name}-{kind}"),
-                    proxy: None,
                     watermark: overlay,
                 };
                 export(&request, &Arc::default(), |_| {}).unwrap();

@@ -19,6 +19,14 @@ pub struct Settings {
     /// Interface language; defaults to English
     pub language: Lang,
     pub watermark: Watermark,
+    /// No update pop-up before this time (seconds since 1970).
+    pub remind_after: u64,
+}
+
+pub fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 fn home() -> PathBuf {
@@ -54,6 +62,7 @@ impl Default for Settings {
             dark_mode: false,
             language: Lang::default(),
             watermark: Watermark::default(),
+            remind_after: 0,
         }
     }
 }
@@ -100,6 +109,9 @@ impl Settings {
         if let Some(mark) = value.get("watermark") {
             settings.watermark = Watermark::from_json(mark);
         }
+        if let Some(time) = value.get("remind_after").and_then(Value::as_u64) {
+            settings.remind_after = time;
+        }
         settings
     }
 
@@ -111,6 +123,7 @@ impl Settings {
             "dark_mode": self.dark_mode,
             "language": self.language.tag(),
             "watermark": self.watermark.to_json(),
+            "remind_after": self.remind_after,
         })
         .to_string()
     }
@@ -140,6 +153,7 @@ mod tests {
                 text: "x".into(),
                 ..Default::default()
             },
+            remind_after: 1_800_000_000,
         };
         assert_eq!(
             Settings::from_json(&saved.to_json(), Settings::default()),

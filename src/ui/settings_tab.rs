@@ -1,6 +1,6 @@
-//! Settings tab: proxy, folders, cut type, yt-dlp and shortcuts.
+//! Settings tab: folders, language, cut type, appearance and shortcuts.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use rune::tok::{self, type_};
 use rune::{El, FileDialogOptions, ScrollSpec, TextEdit, Tx, col, row, text};
@@ -10,7 +10,7 @@ use crate::settings::Settings;
 
 use super::dropdown::{self, Menu};
 use super::widgets::{button, card, labelled, ltr_field, primary};
-use super::{State, Status, Tab};
+use super::{State, Tab};
 
 /// The fields' text before saving
 pub struct Form {
@@ -42,6 +42,7 @@ impl Form {
             language: current.language,
             dark_mode: current.dark_mode,
             watermark: current.watermark.clone(),
+            remind_after: current.remind_after,
         })
     }
 }
@@ -73,6 +74,14 @@ impl State {
     }
 
     pub fn open_folder(&mut self, dir: PathBuf) {
+        match std::fs::create_dir_all(&dir) {
+            Ok(()) => self.open_path(&dir),
+            Err(e) => self.fail(trf!("settings_tab.could_not_open_the_folder", e = e)),
+        }
+    }
+
+    /// Opens a folder, file or web page with the system's default program.
+    pub fn open_path(&mut self, target: &Path) {
         let opener = if cfg!(windows) {
             "explorer"
         } else if cfg!(target_os = "macos") {
@@ -80,9 +89,7 @@ impl State {
         } else {
             "xdg-open"
         };
-        let result = std::fs::create_dir_all(&dir)
-            .and_then(|()| std::process::Command::new(opener).arg(&dir).spawn());
-        match result {
+        match std::process::Command::new(opener).arg(target).spawn() {
             Ok(mut child) => {
                 std::thread::spawn(move || child.wait());
             }
@@ -138,7 +145,7 @@ pub fn view(s: &State) -> El {
         .w_full()
         .child(heading(tr!("settings_tab.folders")))
         .child(labelled(
-            tr!("editor.downloaded_videos"),
+            tr!("editor.videos_folder"),
             folder(
                 "download-dir",
                 &s.form.download_dir,
@@ -176,7 +183,7 @@ pub fn view(s: &State) -> El {
         .gap(10.0)
         .child(
             labelled(
-                "Interface language",
+                tr!("settings_tab.interface_language"),
                 dropdown::trigger(s, Menu::Language),
                 s.settings.dark_mode,
             )
@@ -184,7 +191,7 @@ pub fn view(s: &State) -> El {
         )
         .child(
             labelled(
-                "Quick cut",
+                tr!("settings_tab.quick_cut"),
                 button("mode", mode, &icons::SCISSORS, s.settings.dark_mode)
                     .w_full()
                     .on_press(|s: &mut State| s.form.exact = !s.form.exact),
@@ -194,7 +201,7 @@ pub fn view(s: &State) -> El {
         )
         .child(
             labelled(
-                "Dark mode",
+                tr!("settings_tab.appearance"),
                 button(
                     "dark_mode",
                     dark_mode_label,
@@ -223,7 +230,7 @@ pub fn view(s: &State) -> El {
     .h(42.0)
     .on_press(|s: &mut State| {
         if s.apply_settings() {
-            s.status = Status::Done(tr!("settings_tab.settings_saved").into());
+            s.notify(tr!("settings_tab.settings_saved"), None);
         }
     });
 

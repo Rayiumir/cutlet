@@ -4,14 +4,14 @@
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::process::{Child, ChildStdin, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use rune::Pixels;
 
-use crate::jobs::{PREVIEW_H, PREVIEW_W, command, last_line, spawn_error, tool};
+use crate::jobs::{PREVIEW_H, PREVIEW_W, last_line, spawn_error, tool};
 use crate::logic::{self, Stream};
 
 const FPS: u32 = 30;
@@ -65,7 +65,6 @@ pub struct Request {
     pub from: f64,
     /// `None` means until the end of the video.
     pub length: Option<f64>,
-    pub proxy: Option<String>,
 }
 
 /// `on_time` provides the video's current time. `on_end` is called only when playback itself
@@ -100,7 +99,7 @@ fn run(
     with_audio: bool,
 ) -> Result<(), String> {
     let bin = tool("FFMPEG", "ffmpeg");
-    let mut cmd = command(&bin, request.proxy.as_deref());
+    let mut cmd = Command::new(&bin);
     cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin"])
         .args(["-rw_timeout", "20000000"])
         .args(logic::input_args(&request.stream, request.from));
@@ -256,7 +255,7 @@ fn accept(shared: &Shared, listener: &TcpListener, finished: &AtomicBool) -> Opt
 }
 
 fn spawn_audio_player(shared: &Shared) -> Option<ChildStdin> {
-    let mut child = command(&tool("FFPLAY", "ffplay"), None)
+    let mut child = Command::new(tool("FFPLAY", "ffplay"))
         .args(["-hide_banner", "-loglevel", "quiet", "-nodisp", "-autoexit"])
         .args(["-probesize", "4096", "-analyzeduration", "0"])
         .args(["-f", "wav", "-i", "pipe:0"])
@@ -310,7 +309,6 @@ mod tests {
                 },
                 from: 1.0,
                 length,
-                proxy: None,
             };
             let (tx, rx) = mpsc::channel();
             let (time_tx, times) = mpsc::channel();

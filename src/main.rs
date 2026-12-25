@@ -1,4 +1,4 @@
-//! Cutlet: download Kick videos and make clips offline.
+//! Cutlet: a simple offline video editor.
 
 #![forbid(unsafe_code)]
 
@@ -12,8 +12,8 @@ mod logic;
 mod playback;
 mod settings;
 mod ui;
+mod update;
 mod watermark;
-mod ytdlp;
 
 use rune::{App, AppSpec};
 

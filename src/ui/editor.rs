@@ -39,7 +39,7 @@ pub struct Editor {
     /// The watermark's position and corner at the moment dragging starts
     drag_from: Option<(Position, (i32, i32))>,
     video: Option<Video>,
-    /// Videos in the download folder, newest first
+    /// Videos in the videos folder, newest first
     library: Vec<PathBuf>,
     start: TextEdit,
     end: TextEdit,
@@ -86,6 +86,10 @@ impl Editor {
     pub fn is_open(&self) -> bool {
         self.video.is_some()
     }
+
+    pub fn is_exporting(&self) -> bool {
+        self.export.is_some()
+    }
 }
 
 /// Videos in a folder, newest first.
@@ -96,8 +100,7 @@ fn videos_in(dir: &Path) -> Vec<PathBuf> {
     let mut videos: Vec<_> = entries
         .filter_map(Result::ok)
         .map(|e| e.path())
-        // yt-dlp intermediate files like `name.f1.mp4` or `.temp.mp4` are incomplete.
-        .filter(|p| is_video_file(p) && p.is_file() && !p.to_string_lossy().ends_with(".temp.mp4"))
+        .filter(|p| is_video_file(p) && p.is_file())
         .map(|p| (p.metadata().and_then(|m| m.modified()).ok(), p))
         .collect();
     videos.sort_by_key(|b| std::cmp::Reverse(b.0));
@@ -358,7 +361,7 @@ impl State {
         let pixels = self.editor.preview.clone();
         self.editor.frame_busy = true;
         std::thread::spawn(move || {
-            let result = jobs::frame(&stream, at, None);
+            let result = jobs::frame(&stream, at);
             handle.update(move |s, _| {
                 s.editor.frame_busy = false;
                 if s.editor.playing.is_some() {
@@ -432,7 +435,6 @@ impl State {
                 .play_until
                 .map(|end| end - e.position)
                 .filter(|length| *length > 0.0),
-            proxy: None,
         };
         // An in-flight still-image reply must not land on top of playback.
         self.editor.frame_id += 1;
@@ -514,7 +516,6 @@ impl State {
             exact: self.settings.exact,
             dir: self.settings.clip_dir.clone(),
             name,
-            proxy: None,
             watermark: None,
         };
         let cancel = Arc::new(AtomicBool::new(false));
@@ -542,10 +543,13 @@ impl State {
             });
             handle.update(move |s, _| {
                 s.editor.export = None;
-                s.status = match result {
-                    Ok(path) => Status::Done(trf!("editor.clip_saved", path = path.display())),
-                    Err(e) => Status::Error(e),
-                };
+                match result {
+                    Ok(path) => {
+                        s.status = Status::Idle;
+                        s.notify(tr!("editor.clip_saved"), Some(path));
+                    }
+                    Err(e) => s.fail(e),
+                }
             });
         });
     }
@@ -899,7 +903,7 @@ fn panel(s: &State) -> El {
     let e = &s.editor;
     let title = e.video.as_ref().map_or(String::new(), |v| v.title.clone());
     let action = match &e.export {
-        Some(_) => button("cancel", tr!("download.cancel"), &icons::CANCEL, dark_mode)
+        Some(_) => button("cancel", tr!("editor.cancel"), &icons::CANCEL, dark_mode)
             .w_full()
             .on_press(|s: &mut State| {
                 if let Some((_, cancel)) = &s.editor.export {
@@ -965,7 +969,7 @@ fn panel(s: &State) -> El {
     )
 }
 
-/// When no video is open: the downloaded videos and a drop zone.
+/// When no video is open: a drop zone and the videos in the videos folder.
 fn library(s: &State) -> El {
     let t = tok::theme(s.settings.dark_mode);
     let mut list = col().key("library").w_full().gap(6.0);
@@ -999,9 +1003,9 @@ fn library(s: &State) -> El {
         );
     }
     let hint = if s.editor.library.is_empty() {
-        tr!("editor.no_downloaded_videos_yet_add")
+        tr!("editor.drop_the_file")
     } else {
-        tr!("editor.downloaded_videos")
+        tr!("editor.videos_folder")
     };
 
     let drop_zone = col()

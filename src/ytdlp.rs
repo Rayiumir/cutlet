@@ -63,6 +63,18 @@ pub fn installed() -> Option<PathBuf> {
     installed_in(&candidates())
 }
 
+/// The yt-dlp path to run: the `YTDLP` variable, then an existing build, otherwise download.
+pub fn ensure(proxy: Option<&str>, progress: impl FnMut(u8)) -> Result<PathBuf, String> {
+    if let Some(path) = std::env::var_os("YTDLP") {
+        return Ok(path.into());
+    }
+    let _guard = DOWNLOAD.lock().unwrap_or_else(|e| e.into_inner());
+    match installed() {
+        Some(path) => Ok(path),
+        None => download(proxy, progress),
+    }
+}
+
 /// Downloads the latest version, even if a version already exists.
 pub fn update(proxy: Option<&str>, progress: impl FnMut(u8)) -> Result<PathBuf, String> {
     let _guard = DOWNLOAD.lock().unwrap_or_else(|e| e.into_inner());

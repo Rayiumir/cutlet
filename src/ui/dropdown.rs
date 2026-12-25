@@ -145,8 +145,9 @@ pub fn overlay(s: &State) -> Option<El> {
         .padding(4.0)
         .gap(2.0)
         .radius(radius::SM)
-        // The theme colors are semi-transparent; the list must cover the content beneath it.
-        .fill(rune::oklch(0.29, 0.004, 260.0));
+        // The window background is opaque, so the list covers the content beneath it.
+        .fill(t.bg)
+        .border(1.0, t.separator);
     for (index, option) in menu.options().into_iter().enumerate() {
         let mark = match index == selected {
             true => icon(&icons::CHECK, 16.0).color(t.text),
