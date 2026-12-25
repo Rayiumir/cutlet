@@ -1,17 +1,15 @@
 //! Shared state and overall layout: three tabs.
 
-mod download;
 mod dropdown;
 mod editor;
 mod settings_tab;
 mod widgets;
 
 use rune::tok::{self, type_};
-use rune::{AppHandle, Cx, El, Key, KeyEvent, Tx, col, el, row, text};
+use rune::{AppHandle, Cx, El, Key, KeyEvent, Tx, col, el, icon, row, text};
 
 use crate::i18n::{self, Lang};
 use crate::icons;
-use crate::logic::parse_proxy;
 use crate::settings::Settings;
 use crate::ytdlp;
 
@@ -20,7 +18,6 @@ use self::widgets::{error_color, tab_button};
 #[derive(Clone, Copy, PartialEq)]
 pub enum Tab {
     Editor,
-    Download,
     Settings,
 }
 
@@ -36,7 +33,6 @@ pub struct State {
     pub tab: Tab,
     pub status: Status,
     pub settings: Settings,
-    pub download: download::Download,
     pub editor: editor::Editor,
     pub form: settings_tab::Form,
     /// yt-dlp download percentage, while in progress.
@@ -61,7 +57,6 @@ impl State {
             status: Status::Idle,
             form: settings_tab::Form::new(&settings),
             settings,
-            download: download::Download::default(),
             editor,
             ytdlp_progress: None,
             handle,
@@ -104,20 +99,9 @@ impl State {
         self.status = Status::Error(error.into());
     }
 
-    /// A valid proxy (or none). If it is wrong, an error is shown and `None` is returned.
-    pub fn checked_proxy(&mut self) -> Option<Option<String>> {
-        match parse_proxy(&self.settings.proxy) {
-            Ok(proxy) => Some(proxy),
-            Err(e) => {
-                self.fail(e);
-                None
-            }
-        }
-    }
-
     /// Downloads (or updates) yt-dlp in the background.
     pub fn fetch_ytdlp(&mut self) {
-        let (Some(proxy), Some(handle)) = (self.checked_proxy(), self.handle.clone()) else {
+        let Some(handle) = self.handle.clone() else {
             return;
         };
         if self.ytdlp_progress.is_some() {
@@ -125,7 +109,7 @@ impl State {
         }
         self.ytdlp_progress = Some(0);
         std::thread::spawn(move || {
-            let result = ytdlp::update(proxy.as_deref(), report_ytdlp(handle.clone()));
+            let result = ytdlp::update(None, report_ytdlp(handle.clone()));
             handle.update(move |s, _| {
                 s.ytdlp_progress = None;
                 s.status = match result {
@@ -144,24 +128,23 @@ fn report_ytdlp(handle: AppHandle<State>) -> impl FnMut(u8) {
     }
 }
 
-/// Downloads yt-dlp (if it is missing) and then runs the job.
-fn with_ytdlp<T>(
-    handle: &AppHandle<State>,
-    proxy: Option<&str>,
-    work: impl FnOnce(&std::path::Path) -> Result<T, String>,
-) -> Result<T, String> {
-    let bin = ytdlp::ensure(proxy, report_ytdlp(handle.clone()));
-    handle.update(|s, _| s.ytdlp_progress = None);
-    work(&bin?)
+fn header(s: &State) -> El {
+    let t = tok::theme(s.settings.dark_mode);
+    row()
+        .w_full()
+        .gap(10.0)
+        .center_y()
+        .child(icon(&icons::LOGO, 32.0).color(t.text_secondary))
+        .child(tabs(s).grow(1.0))
 }
 
 fn tabs(s: &State) -> El {
+    let dark_mode = s.settings.dark_mode;
     let tab = |key: &str, label: &str, icon, which: Tab| {
-        tab_button(key, label, icon, s.tab == which)
+        tab_button(key, label, icon, s.tab == which, dark_mode)
             .on_press(move |s: &mut State| s.switch_tab(which))
     };
     row()
-        .w_full()
         .gap(8.0)
         .justify_center()
         .child(tab(
@@ -169,12 +152,6 @@ fn tabs(s: &State) -> El {
             tr!("app.edit_clip"),
             &icons::SCISSORS,
             Tab::Editor,
-        ))
-        .child(tab(
-            "tab-download",
-            tr!("app.download_video"),
-            &icons::DOWNLOAD,
-            Tab::Download,
         ))
         .child(tab(
             "tab-settings",
@@ -185,7 +162,7 @@ fn tabs(s: &State) -> El {
 }
 
 fn status_line(s: &State) -> El {
-    let t = tok::theme(true);
+    let t = tok::theme(s.settings.dark_mode);
     let (message, color) = match (&s.ytdlp_progress, &s.status) {
         (Some(percent), _) => (
             trf!("app.downloading_yt_dlp", percent = percent),
@@ -193,7 +170,7 @@ fn status_line(s: &State) -> El {
         ),
         (None, Status::Idle) => (String::new(), t.text_secondary),
         (None, Status::Busy(m)) => (m.clone(), t.text_secondary),
-        (None, Status::Done(m)) => (m.clone(), tok::accent(0, true)),
+        (None, Status::Done(m)) => (m.clone(), tok::accent(0, s.settings.dark_mode)),
         (None, Status::Error(m)) => (m.clone(), error_color()),
     };
     el().w_full().min_h(18.0).child(
@@ -207,10 +184,9 @@ fn status_line(s: &State) -> El {
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let t = tok::theme(true);
+    let t = tok::theme(s.settings.dark_mode);
     let body = match s.tab {
         Tab::Editor => editor::view(s, cx.window_size()),
-        Tab::Download => download::view(s),
         Tab::Settings => settings_tab::view(s),
     };
     col()
@@ -227,7 +203,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             let space = matches!(&ev.key, Key::Text(k) if k == " ");
             space && s.editor.is_open() && on_key(s, ev, tx)
         })
-        .child(tabs(s))
+        .child(header(s))
         .child(status_line(s))
         .child(body)
         .children(dropdown::overlay(s))
@@ -265,15 +241,9 @@ fn persian(s: &mut State) {
     i18n::set(persian_lang());
 }
 
-/// Sample scenes for headless rendering: `--snap out.png --scene download`
 pub const SCENES: &[(&str, Scene)] = &[
-    ("download", download::demo),
     ("editor", editor::demo),
     ("settings", settings_tab::demo),
-    ("download-fa", |s| {
-        persian(s);
-        download::demo(s);
-    }),
     ("watermark", |s| {
         editor::demo(s);
         editor::demo_watermark(s);

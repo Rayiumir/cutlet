@@ -5,10 +5,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::RecvTimeoutError;
-use std::time::Duration;
 
-use crate::logic::{self, Stream, Video, VodEntry};
+use crate::logic::{self, Stream, Video};
 use crate::watermark::Overlay;
 
 pub const PREVIEW_W: u32 = 960;
@@ -54,102 +52,6 @@ pub(crate) fn last_line(bytes: &[u8]) -> String {
         .to_owned()
 }
 
-/// A direct HLS link doesn't need yt-dlp.
-pub fn needs_ytdlp(url: &str) -> bool {
-    let hls = url.split('?').next().is_some_and(|u| u.ends_with(".m3u8"));
-    url.contains("kick.com/") && !hls
-}
-
-pub fn load(url: &str, proxy: Option<&str>, ytdlp: &Path) -> Result<Video, String> {
-    // ffprobe provides the duration of a direct link.
-    if !needs_ytdlp(url) {
-        return load_direct(url, proxy);
-    }
-    let bin = ytdlp.to_string_lossy().into_owned();
-    let mut cmd = command(&bin, proxy);
-    if let Some(proxy) = proxy {
-        cmd.args(["--proxy", proxy]);
-    }
-    let out = cmd
-        .args([
-            "-J",
-            "--no-warnings",
-            "--no-playlist",
-            "--socket-timeout",
-            "20",
-            "-f",
-            "best",
-            "--",
-        ])
-        .arg(url)
-        .output()
-        .map_err(|e| spawn_error(&bin, e))?;
-    if !out.status.success() {
-        return Err(last_line(&out.stderr));
-    }
-    logic::parse_metadata(&String::from_utf8_lossy(&out.stdout))
-}
-
-/// A channel's saved videos. Kick's official API has no such list; yt-dlp uses the same
-/// API as the website itself.
-pub fn list_videos(slug: &str, proxy: Option<&str>, ytdlp: &Path) -> Result<Vec<VodEntry>, String> {
-    let bin = ytdlp.to_string_lossy().into_owned();
-    let mut cmd = command(&bin, proxy);
-    if let Some(proxy) = proxy {
-        cmd.args(["--proxy", proxy]);
-    }
-    let out = cmd
-        .args([
-            "-J",
-            "--flat-playlist",
-            "--no-warnings",
-            "--socket-timeout",
-            "20",
-            "--",
-        ])
-        .arg(format!("https://kick.com/{slug}/videos"))
-        .output()
-        .map_err(|e| spawn_error(&bin, e))?;
-    if !out.status.success() {
-        let error = last_line(&out.stderr);
-        return Err(
-            if error.contains("Unsupported URL") || error.contains("not currently live") {
-                trf!("jobs.yt_dlp_is_outdated_press", error = error)
-            } else {
-                error
-            },
-        );
-    }
-    logic::parse_channel(&String::from_utf8_lossy(&out.stdout), slug)
-}
-
-fn load_direct(url: &str, proxy: Option<&str>) -> Result<Video, String> {
-    let bin = tool("FFPROBE", "ffprobe");
-    let out = command(&bin, proxy)
-        .args(["-v", "error", "-rw_timeout", "20000000"])
-        .args(["-show_entries", "format=duration", "-of", "csv=p=0", url])
-        .output()
-        .map_err(|e| spawn_error(&bin, e))?;
-    if !out.status.success() {
-        return Err(last_line(&out.stderr));
-    }
-    let duration = String::from_utf8_lossy(&out.stdout)
-        .trim()
-        .parse()
-        .map_err(|_| tr!("jobs.the_video_duration_is_unknown").to_string())?;
-    let stream = Stream {
-        url: url.to_owned(),
-        headers: vec![],
-    };
-    Ok(Video {
-        title: "HLS".into(),
-        duration,
-        best: stream.clone(),
-        preview: stream,
-        size: None,
-    })
-}
-
 /// An RGBA frame at time `at`.
 pub fn frame(stream: &Stream, at: f64, proxy: Option<&str>) -> Result<Vec<u8>, String> {
     let bin = tool("FFMPEG", "ffmpeg");
@@ -180,6 +82,33 @@ pub fn frame(stream: &Stream, at: f64, proxy: Option<&str>) -> Result<Vec<u8>, S
     } else {
         Err(last_line(&out.stderr))
     }
+}
+
+fn load_direct(url: &str, proxy: Option<&str>) -> Result<Video, String> {
+    let bin = tool("FFPROBE", "ffprobe");
+    let out = command(&bin, proxy)
+        .args(["-v", "error", "-rw_timeout", "20000000"])
+        .args(["-show_entries", "format=duration", "-of", "csv=p=0", url])
+        .output()
+        .map_err(|e| spawn_error(&bin, e))?;
+    if !out.status.success() {
+        return Err(last_line(&out.stderr));
+    }
+    let duration = String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .parse()
+        .map_err(|_| tr!("jobs.the_video_duration_is_unknown").to_string())?;
+    let stream = Stream {
+        url: url.to_owned(),
+        headers: vec![],
+    };
+    Ok(Video {
+        title: "HLS".into(),
+        duration,
+        best: stream.clone(),
+        preview: stream,
+        size: None,
+    })
 }
 
 /// A video on disk for the offline editor.
@@ -220,104 +149,6 @@ fn dimensions(path: &str) -> Option<(u32, u32)> {
         .filter_map(|d| d.get("rotation")?.as_i64())
         .any(|degrees| degrees.rem_euclid(180) == 90);
     Some(if sideways { (size.1, size.0) } else { size })
-}
-
-/// Full download with yt-dlp: several concurrent fragments and resuming from where it left off.
-/// `target` is the final `.mp4` path.
-pub fn download(
-    url: &str,
-    target: &Path,
-    proxy: Option<&str>,
-    ytdlp: &Path,
-    cancel: &AtomicBool,
-    mut progress: impl FnMut(f32, String),
-) -> Result<(), String> {
-    let dir = target.parent().ok_or(tr!("jobs.invalid_output_path"))?;
-    let stem = target
-        .file_stem()
-        .ok_or(tr!("jobs.invalid_file_name"))?
-        .to_string_lossy();
-    std::fs::create_dir_all(dir).map_err(|e| trf!("jobs.could_not_create_the_folder", e = e))?;
-    let bin = ytdlp.to_string_lossy().into_owned();
-    let mut cmd = command(&bin, proxy);
-    if let Some(proxy) = proxy {
-        cmd.args(["--proxy", proxy]);
-    }
-    cmd.args(["--no-warnings", "--no-playlist", "--color", "never", "--newline"])
-        .args(["--progress-template", "download:PROG %(progress.fragment_index)s %(progress.fragment_count)s %(progress._percent_str)s %(progress._speed_str)s"])
-        .args(["--socket-timeout", "30", "--retries", "10", "-N", "8"])
-        .args(["-f", "best", "--remux-video", "mp4"])
-        .arg("-P")
-        .arg(dir)
-        // A `%` in a title must not be treated as a yt-dlp template.
-        .args(["-o", &format!("{}.%(ext)s", stem.replace('%', "%%"))])
-        .arg("--")
-        .arg(url)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    // The standalone yt-dlp and ffmpeg both have child processes; cancelling must kill the whole group.
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
-    let mut child = cmd.spawn().map_err(|e| spawn_error(&bin, e))?;
-    let stdout = child.stdout.take().expect("piped");
-    let mut stderr = child.stderr.take().expect("piped");
-    let errors = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = stderr.read_to_end(&mut buf);
-        buf
-    });
-    let (lines, received) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-            if lines.send(line).is_err() {
-                break;
-            }
-        }
-    });
-    // Cancelling must work even when the network is stuck and no output arrives.
-    loop {
-        if cancel.load(Ordering::Relaxed) {
-            kill_tree(&mut child);
-            break;
-        }
-        match received.recv_timeout(Duration::from_millis(200)) {
-            Ok(line) => {
-                if let Some((ratio, speed)) = logic::parse_download_progress(&line) {
-                    progress(ratio, speed);
-                }
-            }
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => break,
-        }
-    }
-    let status = child.wait().map_err(|e| e.to_string())?;
-    if cancel.load(Ordering::Relaxed) {
-        return Err(tr!("jobs.cancelled_downloading_again_resumes_from").into());
-    }
-    let stderr = errors.join().unwrap_or_default();
-    if !status.success() {
-        Err(last_line(&stderr))
-    } else if !target.is_file() {
-        Err(tr!("jobs.yt_dlp_finished_but_no").into())
-    } else {
-        Ok(())
-    }
-}
-
-fn kill_tree(child: &mut std::process::Child) {
-    let pid = child.id();
-    #[cfg(unix)]
-    let tree = Command::new("kill")
-        .args(["-KILL", "--", &format!("-{pid}")])
-        .status();
-    #[cfg(windows)]
-    let tree = Command::new("taskkill")
-        .args(["/T", "/F", "/PID", &pid.to_string()])
-        .status();
-    if !tree.is_ok_and(|s| s.success()) {
-        let _ = child.kill();
-    }
 }
 
 pub struct ClipRequest {

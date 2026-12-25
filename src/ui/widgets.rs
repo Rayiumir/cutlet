@@ -1,6 +1,6 @@
 //! Shared components: icon button, text field, progress bar.
 
-use rune::tok::{self, Theme, radius, type_};
+use rune::tok::{self, radius, type_};
 use rune::{Color, Direction, El, Icon, TextEdit, col, el, icon, row, text, text_input};
 
 use super::State;
@@ -43,14 +43,14 @@ fn content(mut button: El, label: &str, glyph: &'static Icon, color: Color) -> E
     button
 }
 
-pub fn button(key: &str, label: &str, glyph: &'static Icon) -> El {
-    let t = tok::theme(true);
+pub fn button(key: &str, label: &str, glyph: &'static Icon, dark_mode: bool) -> El {
+    let t = tok::theme(dark_mode);
     content(base(key, label, t.control_off), label, glyph, t.text)
 }
 
-pub fn primary(key: &str, label: &str, glyph: &'static Icon) -> El {
+pub fn primary(key: &str, label: &str, glyph: &'static Icon, dark_mode: bool) -> El {
     content(
-        base(key, label, tok::accent(0, true)),
+        base(key, label, tok::accent(0, dark_mode)),
         label,
         glyph,
         white(),
@@ -58,8 +58,8 @@ pub fn primary(key: &str, label: &str, glyph: &'static Icon) -> El {
 }
 
 /// Icon-only button; `label` is for screen readers and the tooltip.
-pub fn icon_button(key: &str, label: &str, glyph: &'static Icon) -> El {
-    let t = tok::theme(true);
+pub fn icon_button(key: &str, label: &str, glyph: &'static Icon, dark_mode: bool) -> El {
+    let t = tok::theme(dark_mode);
     base(key, label, t.control_off)
         .help(label.to_owned())
         .w(42.0)
@@ -67,17 +67,17 @@ pub fn icon_button(key: &str, label: &str, glyph: &'static Icon) -> El {
         .child(icon(glyph, 18.0).color(t.text))
 }
 
-pub fn tab_button(key: &str, label: &str, glyph: &'static Icon, active: bool) -> El {
-    let t = tok::theme(true);
+pub fn tab_button(key: &str, label: &str, glyph: &'static Icon, active: bool, dark_mode: bool) -> El {
+    let t = tok::theme(dark_mode);
     let (fill, color) = match active {
-        true => (tok::accent(0, true), white()),
+        true => (tok::accent(0, dark_mode), white()),
         false => (t.card, t.text_secondary),
     };
     content(base(key, label, fill).h(40.0).px(18.0), label, glyph, color)
 }
 
-pub fn field(edit: &TextEdit, key: &str, hint: &str, get: fn(&mut State) -> &mut TextEdit) -> El {
-    let t: Theme = tok::theme(true);
+pub fn field(edit: &TextEdit, key: &str, hint: &str, get: fn(&mut State) -> &mut TextEdit, dark_mode: bool) -> El {
+    let t = tok::theme(dark_mode);
     text_input(edit, type_::BODY)
         .key(key.to_owned())
         .label(key.to_owned())
@@ -99,12 +99,13 @@ pub fn ltr_field(
     key: &str,
     hint: &str,
     get: fn(&mut State) -> &mut TextEdit,
+    dark_mode: bool,
 ) -> El {
-    field(edit, key, hint, get).dir(Direction::Ltr)
+    field(edit, key, hint, get, dark_mode).dir(Direction::Ltr)
 }
 
-pub fn labelled(label: &str, child: El) -> El {
-    let t = tok::theme(true);
+pub fn labelled(label: &str, child: El, dark_mode: bool) -> El {
+    let t = tok::theme(dark_mode);
     col()
         .w_full()
         .gap(6.0)
@@ -116,8 +117,8 @@ pub fn labelled(label: &str, child: El) -> El {
         .child(child)
 }
 
-pub fn card(key: &str) -> El {
-    let t = tok::theme(true);
+pub fn card(key: &str, dark_mode: bool) -> El {
+    let t = tok::theme(dark_mode);
     col()
         .key(key.to_owned())
         .gap(12.0)
@@ -127,12 +128,12 @@ pub fn card(key: &str) -> El {
 }
 
 /// Progress bar; `width` is the bar's fixed width.
-pub fn progress_bar(ratio: f32, width: f32) -> El {
-    let t = tok::theme(true);
+pub fn progress_bar(ratio: f32, width: f32, dark_mode: bool) -> El {
+    let t = tok::theme(dark_mode);
     el().w(width).h(6.0).radius(3.0).fill(t.control_off).child(
         el().key("done")
             .size(width * ratio.clamp(0.0, 1.0), 6.0)
             .radius(3.0)
-            .fill(tok::accent(0, true)),
+            .fill(tok::accent(0, dark_mode)),
     )
 }

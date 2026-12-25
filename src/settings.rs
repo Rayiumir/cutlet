@@ -10,11 +10,12 @@ use crate::watermark::Watermark;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
-    pub proxy: String,
     pub download_dir: PathBuf,
     pub clip_dir: PathBuf,
     /// Exact cut (re-encoding) instead of a fast cut
     pub exact: bool,
+    /// Whether the interface uses the dark appearance
+    pub dark_mode: bool,
     /// Interface language; defaults to English
     pub language: Lang,
     pub watermark: Watermark,
@@ -47,10 +48,10 @@ impl Default for Settings {
     fn default() -> Self {
         let download_dir = downloads().join("Cutlet");
         Settings {
-            proxy: String::new(),
             clip_dir: download_dir.join("Clips"),
             download_dir,
             exact: false,
+            dark_mode: false,
             language: Lang::default(),
             watermark: Watermark::default(),
         }
@@ -70,14 +71,7 @@ impl Settings {
     pub fn load() -> Self {
         match std::fs::read_to_string(file()) {
             Ok(text) => Self::from_json(&text, Self::default()),
-            Err(_) => {
-                let mut settings = Self::default();
-                // Saved proxy from the previous version
-                if let Ok(old) = std::fs::read_to_string(file().with_file_name("proxy")) {
-                    settings.proxy = old.trim().to_owned();
-                }
-                settings
-            }
+            Err(_) => Self::default(),
         }
     }
 
@@ -88,9 +82,6 @@ impl Settings {
         };
         let string = |key: &str| value.get(key).and_then(Value::as_str);
         let dir = |key: &str| string(key).map(Path::new).filter(|p| logic::is_absolute(p));
-        if let Some(proxy) = string("proxy") {
-            settings.proxy = proxy.to_owned();
-        }
         if let Some(path) = dir("download_dir") {
             settings.download_dir = path.to_owned();
         }
@@ -99,6 +90,9 @@ impl Settings {
         }
         if let Some(exact) = value.get("exact").and_then(Value::as_bool) {
             settings.exact = exact;
+        }
+        if let Some(dark_mode) = value.get("dark_mode").and_then(Value::as_bool) {
+            settings.dark_mode = dark_mode;
         }
         if let Some(language) = string("language").and_then(Lang::from_tag) {
             settings.language = language;
@@ -111,10 +105,10 @@ impl Settings {
 
     fn to_json(&self) -> String {
         json!({
-            "proxy": self.proxy,
             "download_dir": self.download_dir.to_string_lossy(),
             "clip_dir": self.clip_dir.to_string_lossy(),
             "exact": self.exact,
+            "dark_mode": self.dark_mode,
             "language": self.language.tag(),
             "watermark": self.watermark.to_json(),
         })
@@ -137,10 +131,10 @@ mod tests {
     #[test]
     fn round_trips_and_ignores_bad_values() {
         let saved = Settings {
-            proxy: "http://127.0.0.1:2080".into(),
             download_dir: "/d/دانلود".into(),
             clip_dir: "/d/c".into(),
             exact: true,
+            dark_mode: true,
             language: Lang::from_tag("fa").unwrap(),
             watermark: Watermark {
                 text: "x".into(),

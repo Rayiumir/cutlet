@@ -6,13 +6,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use rune::tok::{self, radius, type_};
 use rune::{
-    Cursor, Direction, Drag, El, FileDialogOptions, Phase, Pixels, ScrollSpec, SurfaceFit,
+    Align, Cursor, Direction, Drag, El, FileDialogOptions, Phase, Pixels, ScrollSpec, SurfaceFit,
     TextEdit, Tx, col, el, icon, row, text,
 };
 
 use crate::icons;
 use crate::jobs;
-use crate::logic::{VIDEO_EXTENSIONS, Video, fmt_time, is_video_file, parse_time};
+use crate::logic::{Video, fmt_time, is_video_file, parse_time};
 use crate::playback;
 use crate::settings::cache_dir;
 use crate::watermark::{IMAGE_EXTENSIONS, Kind, Position, Watermark, is_image_file};
@@ -107,21 +107,6 @@ fn videos_in(dir: &Path) -> Vec<PathBuf> {
 impl State {
     pub fn refresh_library(&mut self) {
         self.editor.library = videos_in(&self.settings.download_dir);
-    }
-
-    /// The "Add video" button
-    fn add_video(&mut self, tx: &mut Tx) {
-        let mut options = FileDialogOptions {
-            title: tr!("editor.add_video").into(),
-            directory: Some(self.settings.download_dir.clone()).filter(|d| d.is_dir()),
-            ..Default::default()
-        };
-        options = options.filter("Video", VIDEO_EXTENSIONS);
-        tx.open_file(options, |s: &mut State, result, _| match result {
-            Ok(Some(path)) => s.open_video(path),
-            Ok(None) => {}
-            Err(e) => s.fail(trf!("editor.could_not_open_the_file", e = e)),
-        });
     }
 
     pub fn dropped(&mut self, paths: &[PathBuf]) {
@@ -569,7 +554,7 @@ impl State {
 // ---------------------------------------------------------------- view
 
 fn timeline(s: &State, width: f32) -> El {
-    let t = tok::theme(true);
+    let t = tok::theme(s.settings.dark_mode);
     let duration = s.duration().max(1.0);
     let x = |secs: f64| ((secs / duration).clamp(0.0, 1.0) as f32) * width;
     let mut bar = el()
@@ -592,7 +577,7 @@ fn timeline(s: &State, width: f32) -> El {
             el().key("range")
                 .absolute(x(a), 0.0)
                 .size((x(b) - x(a)).max(2.0), BAR_H)
-                .fill(tok::accent(0, true).alpha(0.45)),
+                .fill(tok::accent(0, s.settings.dark_mode).alpha(0.45)),
         );
     }
     bar.child(
@@ -605,8 +590,9 @@ fn timeline(s: &State, width: f32) -> El {
 
 fn controls(s: &State) -> El {
     let playing = s.editor.playing.is_some();
+    let dark_mode = s.settings.dark_mode;
     let step = |key: &str, label: &str, glyph, delta: f64| {
-        icon_button(key, label, glyph).on_press(move |s: &mut State| s.step(delta))
+        icon_button(key, label, glyph, dark_mode).on_press(move |s: &mut State| s.step(delta))
     };
     let (play_label, play_icon) = match playing {
         true => (tr!("editor.pause_space"), &icons::PAUSE),
@@ -618,7 +604,8 @@ fn controls(s: &State) -> El {
         .gap(8.0)
         .center()
         .child(
-            button("mark-in", tr!("editor.start_i"), &icons::MARK_IN).on_press(State::mark_start),
+            button("mark-in", tr!("editor.start_i"), &icons::MARK_IN, dark_mode)
+                .on_press(State::mark_start),
         )
         .child(step(
             "back5",
@@ -633,7 +620,7 @@ fn controls(s: &State) -> El {
             -1.0,
         ))
         .child(
-            primary("play", "", play_icon)
+            primary("play", "", play_icon, dark_mode)
                 .label(play_label)
                 .help(play_label)
                 .w(64.0)
@@ -651,12 +638,14 @@ fn controls(s: &State) -> El {
             &icons::FWD5,
             5.0,
         ))
-        .child(button("mark-out", tr!("editor.end_o"), &icons::MARK_OUT).on_press(State::mark_end))
+        .child(button("mark-out", tr!("editor.end_o"), &icons::MARK_OUT, dark_mode)
+            .on_press(State::mark_end))
         .child(
             icon_button(
                 "play-range",
                 tr!("editor.play_selected_range"),
                 &icons::RANGE,
+                dark_mode,
             )
             .on_press(State::play_range),
         )
@@ -694,7 +683,7 @@ fn watermark_layer(s: &State, width: f32) -> Option<El> {
 }
 
 fn player(s: &State, width: f32) -> El {
-    let t = tok::theme(true);
+    let t = tok::theme(s.settings.dark_mode);
     let height = width * jobs::PREVIEW_H as f32 / jobs::PREVIEW_W as f32;
     let mut screen = el()
         .key("screen")
@@ -740,7 +729,8 @@ fn time_row(input: El, set: El) -> El {
 }
 
 fn clip_section(s: &State) -> El {
-    let t = tok::theme(true);
+    let t = tok::theme(s.settings.dark_mode);
+    let dark_mode = s.settings.dark_mode;
     let e = &s.editor;
     let summary = match s.range() {
         Ok((a, b)) if s.whole_video() => trf!("editor.whole_video", value = fmt_time(b - a)),
@@ -754,36 +744,43 @@ fn clip_section(s: &State) -> El {
         .child(labelled(
             tr!("editor.start"),
             time_row(
-                ltr_field(&e.start, "start", "00:00:00", |s| &mut s.editor.start),
+                ltr_field(&e.start, "start", "00:00:00", |s| &mut s.editor.start, dark_mode),
                 icon_button(
                     "set-start",
                     tr!("editor.use_current_video_time"),
                     &icons::MARK_IN,
+                    dark_mode,
                 )
                 .on_press(State::mark_start),
             ),
+            dark_mode,
         ))
         .child(labelled(
             tr!("editor.end"),
             time_row(
-                ltr_field(&e.end, "end", "00:00:00", |s| &mut s.editor.end),
+                ltr_field(&e.end, "end", "00:00:00", |s| &mut s.editor.end, dark_mode),
                 icon_button(
                     "set-end",
                     tr!("editor.use_current_video_time"),
                     &icons::MARK_OUT,
+                    dark_mode,
                 )
                 .on_press(State::mark_end),
             ),
+            dark_mode,
         ))
         .child(text(summary).font(type_::LABEL).color(t.text_secondary))
         .child(labelled(
             tr!("editor.clip_name_optional"),
-            field(&e.name, "name", "", |s| &mut s.editor.name).dir(Direction::Auto),
+            field(&e.name, "name", "", |s| &mut s.editor.name, dark_mode)
+                .dir(Direction::Auto),
+            dark_mode,
         ))
 }
 
 fn watermark_section(s: &State) -> El {
-    let t = tok::theme(true);
+    let t = tok::theme(s.settings.dark_mode);
+    let dark_mode = s.settings.dark_mode;
     let e = &s.editor;
     let kind = s.settings.watermark.kind;
     // The text is applied to the preview on Enter or when the field loses focus.
@@ -796,7 +793,7 @@ fn watermark_section(s: &State) -> El {
                 }
             })
     };
-    let choice = |label: &str, menu| labelled(label, dropdown::trigger(s, menu));
+    let choice = |label: &str, menu| labelled(label, dropdown::trigger(s, menu), dark_mode);
     let mut section = col()
         .key("watermark-section")
         .w_full()
@@ -805,9 +802,10 @@ fn watermark_section(s: &State) -> El {
             tr!("watermark.type"),
             time_row(
                 dropdown::trigger(s, Menu::WatermarkKind),
-                icon_button("remove-watermark", tr!("watermark.remove"), &icons::CANCEL)
+                icon_button("remove-watermark", tr!("watermark.remove"), &icons::CANCEL, dark_mode)
                     .on_press(State::remove_watermark),
             ),
+            dark_mode,
         ));
     section = match kind {
         Kind::None => return section,
@@ -816,17 +814,19 @@ fn watermark_section(s: &State) -> El {
             time_row(
                 commit(ltr_field(&e.logo, "logo", "/path/logo.png", |s| {
                     &mut s.editor.logo
-                })),
-                icon_button("browse-logo", tr!("watermark.choose_title"), &icons::FOLDER)
+                }, dark_mode)),
+                icon_button("browse-logo", tr!("watermark.choose_title"), &icons::FOLDER, dark_mode)
                     .on_press_tx(State::browse_logo),
             ),
+            dark_mode,
         )),
         Kind::Text => section.child(labelled(
             tr!("watermark.your_text"),
             commit(field(&e.caption, "caption", "@channel", |s| {
                 &mut s.editor.caption
-            }))
+            }, dark_mode))
             .dir(Direction::Auto),
+            dark_mode,
         )),
     };
     section
@@ -843,8 +843,9 @@ fn watermark_section(s: &State) -> El {
 }
 
 fn section_tabs(s: &State) -> El {
+    let dark_mode = s.settings.dark_mode;
     let tab = |key: &str, label: &str, glyph, section: Section| {
-        tab_button(key, label, glyph, s.editor.section == section)
+        tab_button(key, label, glyph, s.editor.section == section, dark_mode)
             .h(34.0)
             .px(8.0)
             .grow(1.0)
@@ -868,23 +869,24 @@ fn section_tabs(s: &State) -> El {
 }
 
 fn panel(s: &State) -> El {
-    let t = tok::theme(true);
+    let t = tok::theme(s.settings.dark_mode);
+    let dark_mode = s.settings.dark_mode;
     let e = &s.editor;
     let title = e.video.as_ref().map_or(String::new(), |v| v.title.clone());
     let action = match &e.export {
-        Some(_) => button("cancel", tr!("download.cancel"), &icons::CANCEL)
+        Some(_) => button("cancel", tr!("download.cancel"), &icons::CANCEL, dark_mode)
             .w_full()
             .on_press(|s: &mut State| {
                 if let Some((_, cancel)) = &s.editor.export {
                     cancel.store(true, Ordering::Relaxed);
                 }
             }),
-        None => primary("export", tr!("editor.create_clip"), &icons::SCISSORS)
+        None => primary("export", tr!("editor.create_clip"), &icons::SCISSORS, dark_mode)
             .w_full()
             .h(42.0)
             .on_press(State::export_clip),
     };
-    let mut panel = card("panel")
+    let mut panel = card("panel", dark_mode)
         .w(PANEL_W)
         .child(
             text(title)
@@ -901,7 +903,7 @@ fn panel(s: &State) -> El {
         })
         .child(action);
     if let Some((progress, _)) = &e.export {
-        panel = panel.child(progress_bar(*progress, PANEL_W - 32.0));
+        panel = panel.child(progress_bar(*progress, PANEL_W - 32.0, dark_mode));
     }
     // Side by side, so the panel is visible without scrolling even in the smallest window.
     panel.child(
@@ -909,13 +911,13 @@ fn panel(s: &State) -> El {
             .w_full()
             .gap(6.0)
             .child(
-                button("open-clips", tr!("editor.clips_folder"), &icons::FOLDER)
+                button("open-clips", tr!("editor.clips_folder"), &icons::FOLDER, dark_mode)
                     .px(6.0)
                     .grow(1.0)
                     .on_press(|s: &mut State| s.open_folder(s.settings.clip_dir.clone())),
             )
             .child(
-                button("close", tr!("editor.close_video"), &icons::CANCEL)
+                button("close", tr!("editor.close_video"), &icons::CANCEL, dark_mode)
                     .px(6.0)
                     .grow(1.0)
                     .on_press(State::close_video),
@@ -923,15 +925,9 @@ fn panel(s: &State) -> El {
     )
 }
 
-fn add_button() -> El {
-    primary("add", tr!("editor.add_video"), &icons::ADD)
-        .h(42.0)
-        .on_press_tx(State::add_video)
-}
-
-/// When no video is open: the "Add video" button and the downloaded videos.
+/// When no video is open: the downloaded videos and a drop zone.
 fn library(s: &State) -> El {
-    let t = tok::theme(true);
+    let t = tok::theme(s.settings.dark_mode);
     let mut list = col().key("library").w_full().gap(6.0);
     for (index, path) in s.editor.library.iter().enumerate() {
         let name = path
@@ -967,25 +963,39 @@ fn library(s: &State) -> El {
     } else {
         tr!("editor.downloaded_videos")
     };
+
+    let drop_zone = col()
+        .key("drop-zone")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(14.0)
+        .padding(30.0)
+        .radius(radius::MD)
+        .border(2.0, t.separator)
+        .border_dash(6.0, 6.0)
+        .center()
+        .child(icon(&icons::ADD, 128.0).color(t.text_secondary))
+        .child(
+            text(hint)
+                .font(tok::TextStyle::new(30.0, 600.0))
+                .color(t.text_secondary)
+                .align(Align::Center)
+                .w_full()
+                .wrap(),
+        );
+
     col()
         .key("library-tab")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
         .gap(10.0)
-        .child(row().w_full().justify_center().child(add_button()))
-        .child(
-            text(hint)
-                .font(type_::LABEL)
-                .color(t.text_secondary)
-                .w_full()
-                .wrap(),
-        )
+        .child(drop_zone)
         .child(
             col()
                 .key("library-scroll")
                 .w_full()
-                .grow(1.0)
                 .min_h(0.0)
                 .scroll(ScrollSpec {
                     stick_bottom: false,

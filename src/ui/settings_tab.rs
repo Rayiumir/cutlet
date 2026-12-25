@@ -6,9 +6,7 @@ use rune::tok::{self, type_};
 use rune::{El, FileDialogOptions, ScrollSpec, TextEdit, Tx, col, row, text};
 
 use crate::icons;
-use crate::logic::parse_proxy;
 use crate::settings::Settings;
-use crate::ytdlp;
 
 use super::dropdown::{self, Menu};
 use super::widgets::{button, card, labelled, ltr_field, primary};
@@ -16,7 +14,6 @@ use super::{State, Status, Tab};
 
 /// The fields' text before saving
 pub struct Form {
-    pub proxy: TextEdit,
     download_dir: TextEdit,
     clip_dir: TextEdit,
     exact: bool,
@@ -25,7 +22,6 @@ pub struct Form {
 impl Form {
     pub fn new(settings: &Settings) -> Self {
         Form {
-            proxy: TextEdit::new(settings.proxy.as_str()),
             download_dir: TextEdit::new(&*settings.download_dir.to_string_lossy()),
             clip_dir: TextEdit::new(&*settings.clip_dir.to_string_lossy()),
             exact: settings.exact,
@@ -34,18 +30,17 @@ impl Form {
 
     /// Language and watermark are not in the form and come from `current`.
     fn settings(&self, current: &Settings) -> Result<Settings, &'static str> {
-        parse_proxy(&self.proxy.text)?;
         let dir = |edit: &TextEdit| {
             Some(PathBuf::from(edit.text.trim()))
                 .filter(|p| p.is_absolute())
                 .ok_or(tr!("settings_tab.the_folder_path_must_be"))
         };
         Ok(Settings {
-            proxy: self.proxy.text.trim().to_owned(),
             download_dir: dir(&self.download_dir)?,
             clip_dir: dir(&self.clip_dir)?,
             exact: self.exact,
             language: current.language,
+            dark_mode: current.dark_mode,
             watermark: current.watermark.clone(),
         })
     }
@@ -109,7 +104,7 @@ impl State {
 }
 
 pub fn view(s: &State) -> El {
-    let t = tok::theme(true);
+    let t = tok::theme(s.settings.dark_mode);
     let note = |message: String| {
         text(message)
             .font(type_::LABEL)
@@ -121,38 +116,27 @@ pub fn view(s: &State) -> El {
     let folder = |key: &str,
                   edit: &TextEdit,
                   get: fn(&mut State) -> &mut TextEdit,
-                  set: fn(&mut Form) -> &mut TextEdit| {
+                  set: fn(&mut Form) -> &mut TextEdit,
+                  dark_mode: bool| {
         row()
             .w_full()
             .gap(8.0)
-            .child(ltr_field(edit, key, "", get).grow(1.0).shrink())
+            .child(
+                ltr_field(edit, key, "", get, dark_mode).grow(1.0).shrink()
+            )
             .child(
                 button(
                     &format!("browse-{key}"),
                     tr!("settings_tab.browse"),
                     &icons::FOLDER,
+                    dark_mode,
                 )
                 .h(38.0)
                 .on_press_tx(move |s: &mut State, tx| s.browse(tx, set)),
             )
     };
 
-    let languages = card("language")
-        .w_full()
-        .child(heading("Language / زبان"))
-        .child(dropdown::trigger(s, Menu::Language));
-
-    let network = card("network")
-        .w_full()
-        .child(heading(tr!("settings_tab.network")))
-        .child(labelled(
-            tr!("settings_tab.http_proxy_empty_system_setting"),
-            ltr_field(&s.form.proxy, "proxy", "http://127.0.0.1:2080", |s| {
-                &mut s.form.proxy
-            }),
-        ));
-
-    let folders = card("folders")
+    let folders = card("folders", s.settings.dark_mode)
         .w_full()
         .child(heading(tr!("settings_tab.folders")))
         .child(labelled(
@@ -162,7 +146,9 @@ pub fn view(s: &State) -> El {
                 &s.form.download_dir,
                 |s| &mut s.form.download_dir,
                 |f| &mut f.download_dir,
+                s.settings.dark_mode,
             ),
+            s.settings.dark_mode,
         ))
         .child(labelled(
             tr!("settings_tab.created_clips"),
@@ -171,7 +157,9 @@ pub fn view(s: &State) -> El {
                 &s.form.clip_dir,
                 |s| &mut s.form.clip_dir,
                 |f| &mut f.clip_dir,
+                s.settings.dark_mode,
             ),
+            s.settings.dark_mode,
         ));
 
     let mode = if s.form.exact {
@@ -179,38 +167,20 @@ pub fn view(s: &State) -> El {
     } else {
         tr!("settings_tab.fast_cut_no_quality_loss")
     };
-    let ytdlp_state = match ytdlp::installed() {
-        Some(path) => format!("yt-dlp: \u{2066}{}\u{2069}", path.display()),
-        None => tr!("settings_tab.yt_dlp_has_not_been").into(),
+    let dark_mode_label = if s.settings.dark_mode {
+        tr!("settings_tab.light_mode")
+    } else {
+        tr!("settings_tab.dark_mode")
     };
-    let tools = card("tools")
-        .w_full()
-        .child(heading(tr!("settings_tab.cutting_and_tools")))
-        .child(
-            button("mode", mode, &icons::SCISSORS)
-                .w_full()
-                .on_press(|s: &mut State| s.form.exact = !s.form.exact),
-        )
-        .child(
-            button(
-                "ytdlp",
-                tr!("settings_tab.download_update_yt_dlp"),
-                &icons::REFRESH,
-            )
-            .w_full()
-            .on_press(|s: &mut State| {
-                // A newly entered proxy should be applied here as well.
-                if s.apply_settings() {
-                    s.fetch_ytdlp();
-                }
-            }),
-        )
-        .child(note(ytdlp_state))
-        .child(note(
-            tr!("settings_tab.editor_shortcuts_space_play_pause").into(),
-        ));
 
-    let save = primary("save", tr!("settings_tab.save_settings"), &icons::SAVE)
+    let grid = row().w_full().gap(10.0)
+        .child(labelled("Interface language", dropdown::trigger(s, Menu::Language), s.settings.dark_mode).grow(1.0))
+        .child(labelled("Quick cut", button("mode", mode, &icons::SCISSORS, s.settings.dark_mode).w_full().on_press(|s: &mut State| s.form.exact = !s.form.exact), s.settings.dark_mode).grow(1.0))
+        .child(labelled("Dark mode", button("dark_mode", dark_mode_label, &icons::MOON, s.settings.dark_mode).w_full().on_press(|s: &mut State| { s.settings.dark_mode = !s.settings.dark_mode; s.save_settings(); }), s.settings.dark_mode).grow(1.0));
+
+    let shortcuts = note(tr!("settings_tab.editor_shortcuts_space_play_pause").into());
+
+    let save = primary("save", tr!("settings_tab.save_settings"), &icons::SAVE, s.settings.dark_mode)
         .w(720.0)
         .h(42.0)
         .on_press(|s: &mut State| {
@@ -240,10 +210,9 @@ pub fn view(s: &State) -> El {
                         col()
                             .w(720.0)
                             .gap(10.0)
-                            .child(languages)
-                            .child(network)
                             .child(folders)
-                            .child(tools),
+                            .child(grid)
+                            .child(shortcuts),
                     ),
                 ),
         )
@@ -252,5 +221,4 @@ pub fn view(s: &State) -> El {
 
 pub fn demo(s: &mut State) {
     s.tab = Tab::Settings;
-    s.form.proxy = TextEdit::new("http://127.0.0.1:2080");
 }

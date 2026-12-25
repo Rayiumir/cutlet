@@ -2,6 +2,12 @@
 
 use rune::Icon;
 
+pub static ADD: Icon = Icon {
+    name: "plus",
+    view: 24.0,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14" /> <path d="M12 5v14" /></g>"##,
+};
+
 pub static PLAY: Icon = Icon {
     name: "play",
     view: 24.0,
@@ -62,12 +68,6 @@ pub static SCISSORS: Icon = Icon {
     body: r##"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3" /> <path d="M8.12 8.12 12 12" /> <path d="M20 4 8.12 15.88" /> <circle cx="6" cy="18" r="3" /> <path d="M14.8 14.8 20 20" /></g>"##,
 };
 
-pub static DOWNLOAD: Icon = Icon {
-    name: "download",
-    view: 24.0,
-    body: r##"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /> <polyline points="7 10 12 15 17 10" /> <line x1="12" x2="12" y1="15" y2="3" /></g>"##,
-};
-
 pub static SETTINGS: Icon = Icon {
     name: "settings",
     view: 24.0,
@@ -80,34 +80,22 @@ pub static FILM: Icon = Icon {
     body: r##"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" /> <path d="M7 3v18" /> <path d="M3 7.5h4" /> <path d="M3 12h18" /> <path d="M3 16.5h4" /> <path d="M17 3v18" /> <path d="M17 7.5h4" /> <path d="M17 16.5h4" /></g>"##,
 };
 
-pub static ADD: Icon = Icon {
-    name: "plus",
-    view: 24.0,
-    body: r##"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14" /> <path d="M12 5v14" /></g>"##,
-};
-
 pub static FOLDER: Icon = Icon {
     name: "folder-open",
     view: 24.0,
     body: r##"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" /></g>"##,
 };
 
-pub static SEARCH: Icon = Icon {
-    name: "search",
+pub static MOON: Icon = Icon {
+    name: "moon",
     view: 24.0,
-    body: r##"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8" /> <path d="m21 21-4.3-4.3" /></g>"##,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79" /></g>"##,
 };
 
 pub static CANCEL: Icon = Icon {
     name: "x",
     view: 24.0,
     body: r##"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18" /> <path d="m6 6 12 12" /></g>"##,
-};
-
-pub static REFRESH: Icon = Icon {
-    name: "refresh-cw",
-    view: 24.0,
-    body: r##"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /> <path d="M21 3v5h-5" /> <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /> <path d="M8 16H3v5" /></g>"##,
 };
 
 pub static SAVE: Icon = Icon {
@@ -133,3 +121,8 @@ pub static STAMP: Icon = Icon {
     view: 24.0,
     body: r##"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22h14" /><path d="M19.27 13.73A2.5 2.5 0 0 0 17.5 13h-11A2.5 2.5 0 0 0 4 15.5V17a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-1.5c0-.66-.26-1.3-.73-1.77Z" /><path d="M14 13V8.5C14 7 15 7 15 5a3 3 0 0 0-3-3c-1.66 0-3 1-3 3s1 2 1 3.5V13" /></g>"##,
 };
+
+pub static LOGO: Icon = Icon::svg(
+    "cutlet",
+    r##"<svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg"><rect x="3" y="3" width="506" height="506" rx="113" fill="#F4F1EA" stroke="#E0DACD" stroke-width="6"/><path d="M168 128 L333 216 L168 282 Z" transform="translate(20 -8)" fill="#F26B1D" stroke="#F26B1D" stroke-width="20" stroke-linejoin="round"/><path d="M168 326 L380 241 L408 256 L168 384 Z" fill="#17181D" stroke="#17181D" stroke-width="20" stroke-linejoin="round"/></svg>"##,
+);

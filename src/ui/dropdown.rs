@@ -104,7 +104,7 @@ impl Menu {
 
 /// The closed-menu button: the current value and an arrow.
 pub fn trigger(s: &State, menu: Menu) -> El {
-    let t = tok::theme(true);
+    let t = tok::theme(s.settings.dark_mode);
     let current = menu.options().swap_remove(menu.selected(s));
     row()
         .key(menu.key())
@@ -133,7 +133,7 @@ pub fn trigger(s: &State, menu: Menu) -> El {
 /// The open list; it must be placed at the window root.
 pub fn overlay(s: &State) -> Option<El> {
     let menu = s.menu?;
-    let t = tok::theme(true);
+    let t = tok::theme(s.settings.dark_mode);
     let selected = menu.selected(s);
     let mut list = col()
         .key("menu-list")
@@ -164,7 +164,7 @@ pub fn overlay(s: &State) -> Option<El> {
                 .gap(8.0)
                 .center_y()
                 .radius(radius::SM)
-                .hover(tok::accent(0, true))
+                .hover(tok::accent(0, s.settings.dark_mode))
                 .child(mark)
                 .child(
                     text(option)
