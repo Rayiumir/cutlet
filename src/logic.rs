@@ -2,7 +2,6 @@
 
 use std::path::{Path, PathBuf};
 
-
 use crate::watermark::Overlay;
 
 /// seconds -> `HH:MM:SS`
@@ -233,7 +232,6 @@ mod tests {
         assert_eq!(sanitize_name("  "), "clip");
         assert!(sanitize_name(&"ک".repeat(300)).len() <= 180);
     }
-
 
     #[test]
     fn ffmpeg_args_and_progress() {

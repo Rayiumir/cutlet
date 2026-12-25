@@ -67,7 +67,13 @@ pub fn icon_button(key: &str, label: &str, glyph: &'static Icon, dark_mode: bool
         .child(icon(glyph, 18.0).color(t.text))
 }
 
-pub fn tab_button(key: &str, label: &str, glyph: &'static Icon, active: bool, dark_mode: bool) -> El {
+pub fn tab_button(
+    key: &str,
+    label: &str,
+    glyph: &'static Icon,
+    active: bool,
+    dark_mode: bool,
+) -> El {
     let t = tok::theme(dark_mode);
     let (fill, color) = match active {
         true => (tok::accent(0, dark_mode), white()),
@@ -76,7 +82,13 @@ pub fn tab_button(key: &str, label: &str, glyph: &'static Icon, active: bool, da
     content(base(key, label, fill).h(40.0).px(18.0), label, glyph, color)
 }
 
-pub fn field(edit: &TextEdit, key: &str, hint: &str, get: fn(&mut State) -> &mut TextEdit, dark_mode: bool) -> El {
+pub fn field(
+    edit: &TextEdit,
+    key: &str,
+    hint: &str,
+    get: fn(&mut State) -> &mut TextEdit,
+    dark_mode: bool,
+) -> El {
     let t = tok::theme(dark_mode);
     text_input(edit, type_::BODY)
         .key(key.to_owned())

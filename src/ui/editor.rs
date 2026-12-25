@@ -638,8 +638,10 @@ fn controls(s: &State) -> El {
             &icons::FWD5,
             5.0,
         ))
-        .child(button("mark-out", tr!("editor.end_o"), &icons::MARK_OUT, dark_mode)
-            .on_press(State::mark_end))
+        .child(
+            button("mark-out", tr!("editor.end_o"), &icons::MARK_OUT, dark_mode)
+                .on_press(State::mark_end),
+        )
         .child(
             icon_button(
                 "play-range",
@@ -744,7 +746,13 @@ fn clip_section(s: &State) -> El {
         .child(labelled(
             tr!("editor.start"),
             time_row(
-                ltr_field(&e.start, "start", "00:00:00", |s| &mut s.editor.start, dark_mode),
+                ltr_field(
+                    &e.start,
+                    "start",
+                    "00:00:00",
+                    |s| &mut s.editor.start,
+                    dark_mode,
+                ),
                 icon_button(
                     "set-start",
                     tr!("editor.use_current_video_time"),
@@ -772,8 +780,7 @@ fn clip_section(s: &State) -> El {
         .child(text(summary).font(type_::LABEL).color(t.text_secondary))
         .child(labelled(
             tr!("editor.clip_name_optional"),
-            field(&e.name, "name", "", |s| &mut s.editor.name, dark_mode)
-                .dir(Direction::Auto),
+            field(&e.name, "name", "", |s| &mut s.editor.name, dark_mode).dir(Direction::Auto),
             dark_mode,
         ))
 }
@@ -802,8 +809,13 @@ fn watermark_section(s: &State) -> El {
             tr!("watermark.type"),
             time_row(
                 dropdown::trigger(s, Menu::WatermarkKind),
-                icon_button("remove-watermark", tr!("watermark.remove"), &icons::CANCEL, dark_mode)
-                    .on_press(State::remove_watermark),
+                icon_button(
+                    "remove-watermark",
+                    tr!("watermark.remove"),
+                    &icons::CANCEL,
+                    dark_mode,
+                )
+                .on_press(State::remove_watermark),
             ),
             dark_mode,
         ));
@@ -812,19 +824,32 @@ fn watermark_section(s: &State) -> El {
         Kind::Image => section.child(labelled(
             tr!("watermark.logo_file"),
             time_row(
-                commit(ltr_field(&e.logo, "logo", "/path/logo.png", |s| {
-                    &mut s.editor.logo
-                }, dark_mode)),
-                icon_button("browse-logo", tr!("watermark.choose_title"), &icons::FOLDER, dark_mode)
-                    .on_press_tx(State::browse_logo),
+                commit(ltr_field(
+                    &e.logo,
+                    "logo",
+                    "/path/logo.png",
+                    |s| &mut s.editor.logo,
+                    dark_mode,
+                )),
+                icon_button(
+                    "browse-logo",
+                    tr!("watermark.choose_title"),
+                    &icons::FOLDER,
+                    dark_mode,
+                )
+                .on_press_tx(State::browse_logo),
             ),
             dark_mode,
         )),
         Kind::Text => section.child(labelled(
             tr!("watermark.your_text"),
-            commit(field(&e.caption, "caption", "@channel", |s| {
-                &mut s.editor.caption
-            }, dark_mode))
+            commit(field(
+                &e.caption,
+                "caption",
+                "@channel",
+                |s| &mut s.editor.caption,
+                dark_mode,
+            ))
             .dir(Direction::Auto),
             dark_mode,
         )),
@@ -881,10 +906,15 @@ fn panel(s: &State) -> El {
                     cancel.store(true, Ordering::Relaxed);
                 }
             }),
-        None => primary("export", tr!("editor.create_clip"), &icons::SCISSORS, dark_mode)
-            .w_full()
-            .h(42.0)
-            .on_press(State::export_clip),
+        None => primary(
+            "export",
+            tr!("editor.create_clip"),
+            &icons::SCISSORS,
+            dark_mode,
+        )
+        .w_full()
+        .h(42.0)
+        .on_press(State::export_clip),
     };
     let mut panel = card("panel", dark_mode)
         .w(PANEL_W)
@@ -911,16 +941,26 @@ fn panel(s: &State) -> El {
             .w_full()
             .gap(6.0)
             .child(
-                button("open-clips", tr!("editor.clips_folder"), &icons::FOLDER, dark_mode)
-                    .px(6.0)
-                    .grow(1.0)
-                    .on_press(|s: &mut State| s.open_folder(s.settings.clip_dir.clone())),
+                button(
+                    "open-clips",
+                    tr!("editor.clips_folder"),
+                    &icons::FOLDER,
+                    dark_mode,
+                )
+                .px(6.0)
+                .grow(1.0)
+                .on_press(|s: &mut State| s.open_folder(s.settings.clip_dir.clone())),
             )
             .child(
-                button("close", tr!("editor.close_video"), &icons::CANCEL, dark_mode)
-                    .px(6.0)
-                    .grow(1.0)
-                    .on_press(State::close_video),
+                button(
+                    "close",
+                    tr!("editor.close_video"),
+                    &icons::CANCEL,
+                    dark_mode,
+                )
+                .px(6.0)
+                .grow(1.0)
+                .on_press(State::close_video),
             ),
     )
 }

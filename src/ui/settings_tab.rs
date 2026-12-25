@@ -121,9 +121,7 @@ pub fn view(s: &State) -> El {
         row()
             .w_full()
             .gap(8.0)
-            .child(
-                ltr_field(edit, key, "", get, dark_mode).grow(1.0).shrink()
-            )
+            .child(ltr_field(edit, key, "", get, dark_mode).grow(1.0).shrink())
             .child(
                 button(
                     &format!("browse-{key}"),
@@ -173,21 +171,61 @@ pub fn view(s: &State) -> El {
         tr!("settings_tab.dark_mode")
     };
 
-    let grid = row().w_full().gap(10.0)
-        .child(labelled("Interface language", dropdown::trigger(s, Menu::Language), s.settings.dark_mode).grow(1.0))
-        .child(labelled("Quick cut", button("mode", mode, &icons::SCISSORS, s.settings.dark_mode).w_full().on_press(|s: &mut State| s.form.exact = !s.form.exact), s.settings.dark_mode).grow(1.0))
-        .child(labelled("Dark mode", button("dark_mode", dark_mode_label, &icons::MOON, s.settings.dark_mode).w_full().on_press(|s: &mut State| { s.settings.dark_mode = !s.settings.dark_mode; s.save_settings(); }), s.settings.dark_mode).grow(1.0));
+    let grid = row()
+        .w_full()
+        .gap(10.0)
+        .child(
+            labelled(
+                "Interface language",
+                dropdown::trigger(s, Menu::Language),
+                s.settings.dark_mode,
+            )
+            .grow(1.0),
+        )
+        .child(
+            labelled(
+                "Quick cut",
+                button("mode", mode, &icons::SCISSORS, s.settings.dark_mode)
+                    .w_full()
+                    .on_press(|s: &mut State| s.form.exact = !s.form.exact),
+                s.settings.dark_mode,
+            )
+            .grow(1.0),
+        )
+        .child(
+            labelled(
+                "Dark mode",
+                button(
+                    "dark_mode",
+                    dark_mode_label,
+                    &icons::MOON,
+                    s.settings.dark_mode,
+                )
+                .w_full()
+                .on_press(|s: &mut State| {
+                    s.settings.dark_mode = !s.settings.dark_mode;
+                    s.save_settings();
+                }),
+                s.settings.dark_mode,
+            )
+            .grow(1.0),
+        );
 
     let shortcuts = note(tr!("settings_tab.editor_shortcuts_space_play_pause").into());
 
-    let save = primary("save", tr!("settings_tab.save_settings"), &icons::SAVE, s.settings.dark_mode)
-        .w(720.0)
-        .h(42.0)
-        .on_press(|s: &mut State| {
-            if s.apply_settings() {
-                s.status = Status::Done(tr!("settings_tab.settings_saved").into());
-            }
-        });
+    let save = primary(
+        "save",
+        tr!("settings_tab.save_settings"),
+        &icons::SAVE,
+        s.settings.dark_mode,
+    )
+    .w(720.0)
+    .h(42.0)
+    .on_press(|s: &mut State| {
+        if s.apply_settings() {
+            s.status = Status::Done(tr!("settings_tab.settings_saved").into());
+        }
+    });
 
     // The save button sits outside the scroll area so it is always visible.
     col()
