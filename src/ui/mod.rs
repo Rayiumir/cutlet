@@ -1,26 +1,25 @@
-//! Shared state and overall layout: three tabs.
+//! Shared state and overall layout: two tabs.
 
-mod download;
 mod dropdown;
 mod editor;
 mod settings_tab;
 mod widgets;
 
 use rune::tok::{self, type_};
-use rune::{AppHandle, Cx, El, Key, KeyEvent, Tx, col, el, row, text};
+use rune::{AppHandle, Cx, El, Key, KeyEvent, Tx, col, el, icon, row, text};
 
 use crate::i18n::{self, Lang};
 use crate::icons;
-use crate::logic::parse_proxy;
 use crate::settings::Settings;
-use crate::ytdlp;
+use crate::update::{self, UpdateInfo};
 
-use self::widgets::{error_color, tab_button};
+use self::widgets::{button, error_color, primary, tab_button};
+
+use std::time::Duration;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Tab {
     Editor,
-    Download,
     Settings,
 }
 
@@ -32,15 +31,26 @@ pub enum Status {
     Error(String),
 }
 
+/// A short-lived confirmation banner for file-saving actions.
+pub struct Toast {
+    pub message: String,
+    pub shown_at: std::time::Instant,
+}
+
 pub struct State {
     pub tab: Tab,
     pub status: Status,
     pub settings: Settings,
-    pub download: download::Download,
     pub editor: editor::Editor,
     pub form: settings_tab::Form,
-    /// yt-dlp download percentage, while in progress.
-    pub ytdlp_progress: Option<u8>,
+    /// A new update available on GitHub, not yet dismissed.
+    pub update: Option<UpdateInfo>,
+    /// While the update is being downloaded.
+    pub update_downloading: bool,
+    /// Update download percentage, while in progress.
+    pub update_progress: Option<u8>,
+    /// A temporary file-saving confirmation banner.
+    pub toast: Option<Toast>,
     /// `None` in headless rendering
     pub handle: Option<AppHandle<State>>,
     /// The open dropdown menu
@@ -61,9 +71,11 @@ impl State {
             status: Status::Idle,
             form: settings_tab::Form::new(&settings),
             settings,
-            download: download::Download::default(),
             editor,
-            ytdlp_progress: None,
+            update: None,
+            update_downloading: false,
+            update_progress: None,
+            toast: None,
             handle,
             menu: None,
         }
@@ -71,9 +83,79 @@ impl State {
 
     pub fn started(&mut self) {
         self.refresh_library();
-        if std::env::var_os("YTDLP").is_none() && ytdlp::installed().is_none() {
-            self.fetch_ytdlp();
+        self.check_for_update();
+    }
+
+    /// Checks GitHub for a newer release in the background.
+    pub fn check_for_update(&mut self) {
+        let Some(handle) = self.handle.clone() else {
+            return;
+        };
+        if self.update.is_some() || self.update_downloading {
+            return;
         }
+        std::thread::spawn(move || {
+            let result = update::check_for_update();
+            handle.update(move |s, _| {
+                s.update = result;
+            });
+        });
+    }
+
+    /// Downloads the update and restarts the application to apply it.
+    pub fn apply_update(&mut self) {
+        if self.update_downloading {
+            return;
+        }
+        let Some(handle) = self.handle.clone() else {
+            return;
+        };
+        let Some(update) = self.update.clone() else {
+            return;
+        };
+        self.update_downloading = true;
+        self.update_progress = Some(0);
+        std::thread::spawn(move || {
+            let result = (|| -> Result<std::path::PathBuf, String> {
+                let tmp =
+                    std::env::temp_dir().join(format!("cutlet-update-{}", std::process::id()));
+                update::download_update(&update.download_url, &tmp, |p| {
+                    handle.update(move |s, _| {
+                        s.update_progress = Some(p);
+                    });
+                })?;
+                Ok(tmp)
+            })();
+            handle.update(move |s, _| {
+                s.update_downloading = false;
+                s.update_progress = None;
+                match result {
+                    Ok(path) => match update::apply_update(&path) {
+                        Ok(()) => s.status = Status::Done(tr!("app.update_done").into()),
+                        Err(e) => s.fail(trf!("app.update_failed", e = e)),
+                    },
+                    Err(e) => s.fail(trf!("app.update_failed", e = e)),
+                }
+            });
+        });
+    }
+
+    /// Dismisses the update notice ("Remind me later").
+    pub fn dismiss_update(&mut self) {
+        self.update = None;
+    }
+
+    /// Shows a temporary file-saving confirmation banner.
+    pub fn toast(&mut self, message: impl Into<String>) {
+        self.toast = Some(Toast {
+            message: message.into(),
+            shown_at: std::time::Instant::now(),
+        });
+    }
+
+    /// Dismisses the toast banner.
+    pub fn dismiss_toast(&mut self) {
+        self.toast = None;
     }
 
     pub fn switch_tab(&mut self, tab: Tab) {
@@ -103,56 +185,6 @@ impl State {
     pub fn fail(&mut self, error: impl Into<String>) {
         self.status = Status::Error(error.into());
     }
-
-    /// A valid proxy (or none). If it is wrong, an error is shown and `None` is returned.
-    pub fn checked_proxy(&mut self) -> Option<Option<String>> {
-        match parse_proxy(&self.settings.proxy) {
-            Ok(proxy) => Some(proxy),
-            Err(e) => {
-                self.fail(e);
-                None
-            }
-        }
-    }
-
-    /// Downloads (or updates) yt-dlp in the background.
-    pub fn fetch_ytdlp(&mut self) {
-        let (Some(proxy), Some(handle)) = (self.checked_proxy(), self.handle.clone()) else {
-            return;
-        };
-        if self.ytdlp_progress.is_some() {
-            return;
-        }
-        self.ytdlp_progress = Some(0);
-        std::thread::spawn(move || {
-            let result = ytdlp::update(proxy.as_deref(), report_ytdlp(handle.clone()));
-            handle.update(move |s, _| {
-                s.ytdlp_progress = None;
-                s.status = match result {
-                    Ok(_) => Status::Done(tr!("app.yt_dlp_is_ready").into()),
-                    Err(e) => Status::Error(e),
-                };
-            });
-        });
-    }
-}
-
-/// Sends yt-dlp's download progress to the UI.
-fn report_ytdlp(handle: AppHandle<State>) -> impl FnMut(u8) {
-    move |percent| {
-        handle.update(move |s, _| s.ytdlp_progress = Some(percent));
-    }
-}
-
-/// Downloads yt-dlp (if it is missing) and then runs the job.
-fn with_ytdlp<T>(
-    handle: &AppHandle<State>,
-    proxy: Option<&str>,
-    work: impl FnOnce(&std::path::Path) -> Result<T, String>,
-) -> Result<T, String> {
-    let bin = ytdlp::ensure(proxy, report_ytdlp(handle.clone()));
-    handle.update(|s, _| s.ytdlp_progress = None);
-    work(&bin?)
 }
 
 fn tabs(s: &State) -> El {
@@ -171,12 +203,6 @@ fn tabs(s: &State) -> El {
             Tab::Editor,
         ))
         .child(tab(
-            "tab-download",
-            tr!("app.download_video"),
-            &icons::DOWNLOAD,
-            Tab::Download,
-        ))
-        .child(tab(
             "tab-settings",
             tr!("app.settings"),
             &icons::SETTINGS,
@@ -186,15 +212,11 @@ fn tabs(s: &State) -> El {
 
 fn status_line(s: &State) -> El {
     let t = tok::theme(true);
-    let (message, color) = match (&s.ytdlp_progress, &s.status) {
-        (Some(percent), _) => (
-            trf!("app.downloading_yt_dlp", percent = percent),
-            t.text_secondary,
-        ),
-        (None, Status::Idle) => (String::new(), t.text_secondary),
-        (None, Status::Busy(m)) => (m.clone(), t.text_secondary),
-        (None, Status::Done(m)) => (m.clone(), tok::accent(0, true)),
-        (None, Status::Error(m)) => (m.clone(), error_color()),
+    let (message, color) = match &s.status {
+        Status::Idle => (String::new(), t.text_secondary),
+        Status::Busy(m) => (m.clone(), t.text_secondary),
+        Status::Done(m) => (m.clone(), tok::accent(0, true)),
+        Status::Error(m) => (m.clone(), error_color()),
     };
     el().w_full().min_h(18.0).child(
         text(message)
@@ -206,14 +228,45 @@ fn status_line(s: &State) -> El {
     )
 }
 
+/// A short-lived confirmation banner for file-saving actions (clip saved, download complete).
+fn toast(s: &State) -> Option<El> {
+    let toast = s.toast.as_ref()?;
+    let elapsed = toast.shown_at.elapsed();
+    if elapsed > Duration::from_secs(6) {
+        return None;
+    }
+    let t = tok::theme(true);
+    Some(
+        el().key("toast")
+            .w_full()
+            .h(34.0)
+            .radius(tok::radius::SM)
+            .fill(tok::accent(0, true).alpha(0.15))
+            .padding(10.0)
+            .gap(8.0)
+            .center_y()
+            .child(icon(&icons::CHECK, 16.0).color(tok::accent(0, true)))
+            .child(
+                text(toast.message.clone())
+                    .font(type_::BODY)
+                    .color(t.text)
+                    .w_full()
+                    .wrap(),
+            )
+            .child(
+                button("toast-dismiss", tr!("toast.dismiss"), &icons::CANCEL)
+                    .px(6.0)
+                    .on_press(|s: &mut State| s.dismiss_toast()),
+            ),
+    )
+}
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = tok::theme(true);
     let body = match s.tab {
         Tab::Editor => editor::view(s, cx.window_size()),
-        Tab::Download => download::view(s),
         Tab::Settings => settings_tab::view(s),
     };
-    col()
+    let mut root = col()
         .w_full()
         .h_full()
         .padding(16.0)
@@ -228,9 +281,81 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             space && s.editor.is_open() && on_key(s, ev, tx)
         })
         .child(tabs(s))
-        .child(status_line(s))
-        .child(body)
+        .child(status_line(s));
+    if let Some(toast) = toast(s) {
+        root = root.child(toast);
+    }
+    root.child(body)
         .children(dropdown::overlay(s))
+        .children(update_dialog(s))
+}
+
+fn update_dialog(s: &State) -> Option<El> {
+    let update = s.update.as_ref()?;
+    let t = tok::theme(true);
+    let down = s.update_downloading;
+    let title = if down {
+        trf!(
+            "app.update_downloading",
+            percent = s.update_progress.unwrap_or(0)
+        )
+    } else {
+        trf!("app.update_available", version = &update.version)
+    };
+    let body = if down {
+        tr!("app.update_downloading_body").to_owned()
+    } else {
+        trf!("app.update_body", version = &update.version)
+    };
+    Some(
+        el().key("update-dialog")
+            .modal(true, |s: &mut State| s.dismiss_update())
+            .dir(s.settings.language.direction())
+            .w(520.0)
+            .padding(20.0)
+            .gap(14.0)
+            .radius(tok::radius::SM)
+            .fill(t.card)
+            .child(
+                text(tr!("app.update_title"))
+                    .font(type_::TITLE)
+                    .color(t.text),
+            )
+            .child(text(title).font(type_::BODY).color(t.text).w_full().wrap())
+            .child(
+                text(body)
+                    .font(type_::LABEL)
+                    .color(t.text_secondary)
+                    .w_full()
+                    .wrap(),
+            )
+            .child(
+                row()
+                    .w_full()
+                    .gap(10.0)
+                    .justify_end()
+                    .child(
+                        button(
+                            "update-remind-later",
+                            tr!("app.update_remind_later"),
+                            &icons::CANCEL,
+                        )
+                        .on_press(|s: &mut State| s.dismiss_update()),
+                    )
+                    .child(
+                        if down {
+                            button(
+                                "update-downloading",
+                                tr!("app.update_downloading_btn"),
+                                &icons::CANCEL,
+                            )
+                        } else {
+                            primary("update-install", tr!("app.update_btn"), &icons::ADD)
+                        }
+                        .on_press(|s: &mut State| s.apply_update()),
+                    ),
+            ),
+    )
 }
 
 /// Shortcuts apply only in the editor and when no field has focus.
@@ -265,15 +390,9 @@ fn persian(s: &mut State) {
     i18n::set(persian_lang());
 }
 
-/// Sample scenes for headless rendering: `--snap out.png --scene download`
 pub const SCENES: &[(&str, Scene)] = &[
-    ("download", download::demo),
     ("editor", editor::demo),
     ("settings", settings_tab::demo),
-    ("download-fa", |s| {
-        persian(s);
-        download::demo(s);
-    }),
     ("watermark", |s| {
         editor::demo(s);
         editor::demo_watermark(s);

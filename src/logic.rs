@@ -2,8 +2,6 @@
 
 use std::path::{Path, PathBuf};
 
-use serde_json::Value;
-
 use crate::watermark::Overlay;
 
 /// seconds -> `HH:MM:SS`
@@ -101,137 +99,6 @@ pub fn parse_user_dirs(content: &str, home: &Path) -> Option<PathBuf> {
     }
 }
 
-/// A `PROG <fragment> <count> <percent>% <speed>` line from yt-dlp -> percent and speed
-pub fn parse_download_progress(line: &str) -> Option<(f32, String)> {
-    let mut parts = line.trim().strip_prefix("PROG ")?.split_whitespace();
-    let fragment = parts.next()?.parse::<f32>();
-    let count = parts.next()?.parse::<f32>();
-    let percent = parts.next()?.trim_end_matches('%').parse::<f32>();
-    let speed = parts.collect::<Vec<_>>().join(" ");
-    // With HLS, yt-dlp's percentage is an estimate and fluctuates a lot; counting fragments is more accurate.
-    let ratio = match (fragment, count, percent) {
-        (Ok(f), Ok(c), _) if c > 0.0 => f / c,
-        (_, _, Ok(p)) => p / 100.0,
-        _ => return None,
-    };
-    let speed = if speed.starts_with("Unknown") || speed == "NA" {
-        String::new()
-    } else {
-        speed
-    };
-    Some((ratio.clamp(0.0, 1.0), speed))
-}
-
-/// `kick.com/<channel>` or `.../videos` -> channel name. A video or clip link is not a channel.
-pub fn channel_slug(url: &str) -> Option<String> {
-    let rest = url
-        .strip_prefix("https://")
-        .or_else(|| url.strip_prefix("http://"))?;
-    let rest = rest
-        .strip_prefix("www.")
-        .unwrap_or(rest)
-        .strip_prefix("kick.com/")?;
-    let rest = rest.split('#').next()?;
-    let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
-    if query.split('&').any(|pair| pair.starts_with("clip=")) {
-        return None;
-    }
-    let mut parts = path.trim_end_matches('/').split('/');
-    let slug = parts.next()?;
-    let tail = parts.next();
-    let valid = !slug.is_empty()
-        && slug
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-        && !["video", "categories", "search", "auth"].contains(&slug)
-        && matches!(tail, None | Some("videos"))
-        && parts.next().is_none();
-    valid.then(|| slug.to_ascii_lowercase())
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct VodEntry {
-    pub url: String,
-    pub title: String,
-    pub duration: f64,
-    pub timestamp: Option<i64>,
-    pub sub_only: bool,
-    pub live: bool,
-}
-
-/// Output of `yt-dlp -J --flat-playlist https://kick.com/<slug>/videos`
-pub fn parse_channel(json: &str, slug: &str) -> Result<Vec<VodEntry>, String> {
-    let root: Value = serde_json::from_str(json).map_err(|e| trf!("logic.invalid_json", e = e))?;
-    let entries = root
-        .get("entries")
-        .and_then(Value::as_array)
-        .ok_or(tr!("logic.yt_dlp_returned_no_video"))?;
-    let videos: Vec<VodEntry> = entries
-        .iter()
-        .filter_map(|e| {
-            let id = e.get("id")?.as_str()?;
-            // The ID comes from the server and becomes part of the link.
-            if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-                return None;
-            }
-            let text = |key: &str| e.get(key).and_then(Value::as_str);
-            Some(VodEntry {
-                url: format!("https://kick.com/{slug}/videos/{id}"),
-                title: text("title").unwrap_or(tr!("logic.untitled")).to_owned(),
-                duration: e.get("duration").and_then(Value::as_f64).unwrap_or(0.0),
-                timestamp: e.get("timestamp").and_then(Value::as_i64),
-                sub_only: text("availability") == Some("subscriber_only"),
-                live: e.get("is_live").and_then(Value::as_bool) == Some(true),
-            })
-        })
-        .collect();
-    if videos.is_empty() {
-        Err(tr!("logic.this_channel_has_no_saved").into())
-    } else {
-        Ok(videos)
-    }
-}
-
-/// "today", "yesterday" or "N days ago" (based on 24-hour periods)
-pub fn age(timestamp: i64, now: i64) -> String {
-    match (now - timestamp).max(0) / 86_400 {
-        0 => tr!("logic.today").into(),
-        1 => tr!("logic.yesterday").into(),
-        days => trf!("logic.days_ago", days = days),
-    }
-}
-
-/// Only Kick links or direct HLS links are accepted.
-pub fn validate_url(input: &str) -> Result<String, &'static str> {
-    let url = input.trim();
-    // `kick.com/...` is accepted even without https.
-    let url = if url.starts_with("kick.com/") || url.starts_with("www.kick.com/") {
-        format!("https://{url}")
-    } else {
-        url.to_owned()
-    };
-    if url.chars().any(char::is_whitespace) {
-        return Err(tr!("logic.the_link_must_not_contain"));
-    }
-    let rest = url
-        .strip_prefix("https://")
-        .or_else(|| url.strip_prefix("http://"))
-        .ok_or(tr!("logic.the_link_must_start_with"))?;
-    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
-    let kick = host == "kick.com" || host == "www.kick.com";
-    let hls = path
-        .split(['?', '#'])
-        .next()
-        .unwrap_or("")
-        .ends_with(".m3u8");
-    if kick || hls {
-        Ok(url)
-    } else {
-        Err(tr!("logic.only_kick_com_or_m3u8"))
-    }
-}
-
-/// A filename that is safe on Linux, Windows and Mac.
 pub fn sanitize_name(name: &str) -> String {
     let cleaned: String = name
         .chars()
@@ -283,58 +150,6 @@ pub struct Video {
     pub preview: Stream,
     /// Image dimensions; only read for local files.
     pub size: Option<(u32, u32)>,
-}
-
-fn stream_of(format: &Value, fallback: &Value) -> Option<Stream> {
-    let url = format.get("url")?.as_str()?.to_owned();
-    // The URL comes from the server and is passed to ffmpeg: only http(s), not file: and the like.
-    if !(url.starts_with("https://") || url.starts_with("http://")) {
-        return None;
-    }
-    let headers = format
-        .get("http_headers")
-        .or_else(|| fallback.get("http_headers"))
-        .and_then(Value::as_object)
-        .map(|map| {
-            map.iter()
-                .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
-                .filter(|(k, v)| !k.contains(['\r', '\n']) && !v.contains(['\r', '\n']))
-                .collect()
-        })
-        .unwrap_or_default();
-    Some(Stream { url, headers })
-}
-
-/// Parses the output of `yt-dlp -J -f best`.
-pub fn parse_metadata(json: &str) -> Result<Video, String> {
-    let root: Value = serde_json::from_str(json).map_err(|e| trf!("logic.invalid_json", e = e))?;
-    if root.get("is_live").and_then(Value::as_bool) == Some(true) {
-        return Err(tr!("logic.this_stream_is_still_live").into());
-    }
-    let best = stream_of(&root, &root).ok_or(tr!("logic.yt_dlp_returned_no_video_2"))?;
-    let preview = root
-        .get("formats")
-        .and_then(Value::as_array)
-        .and_then(|formats| {
-            formats
-                .iter()
-                .filter_map(|f| Some((f.get("height")?.as_u64()?, f)))
-                .filter(|(h, _)| *h >= 360)
-                .min_by_key(|(h, _)| *h)
-        })
-        .and_then(|(_, f)| stream_of(f, &root))
-        .unwrap_or_else(|| best.clone());
-    Ok(Video {
-        title: root
-            .get("title")
-            .and_then(Value::as_str)
-            .unwrap_or("Kick VOD")
-            .to_owned(),
-        duration: root.get("duration").and_then(Value::as_f64).unwrap_or(0.0),
-        best,
-        preview,
-        size: None,
-    })
 }
 
 /// ffmpeg input arguments: headers and a fast seek to the start time.
@@ -423,15 +238,6 @@ mod tests {
     }
 
     #[test]
-    fn urls() {
-        assert!(validate_url(" https://kick.com/raycode/videos/01a2 ").is_ok());
-        assert!(validate_url("https://cdn.example/a/master.m3u8?t=1").is_ok());
-        assert!(validate_url("https://kick.com.evil.example/x").is_err());
-        assert!(validate_url("file:///etc/passwd").is_err());
-        assert!(validate_url("--exec=ls").is_err());
-    }
-
-    #[test]
     fn proxies() {
         let ok = Ok(Some("http://127.0.0.1:2080".to_string()));
         assert_eq!(parse_proxy(" http://127.0.0.1:2080/ "), ok);
@@ -451,45 +257,7 @@ mod tests {
     }
 
     #[test]
-    fn channels() {
-        for url in [
-            "https://kick.com/raycode",
-            "https://kick.com/RayCode/",
-            "https://www.kick.com/raycode/videos?sort=date",
-        ] {
-            assert_eq!(channel_slug(url).as_deref(), Some("raycode"), "{url}");
-        }
-        for url in [
-            "https://kick.com/raycode/videos/01a2324b-f728-7306-b9c7-9692e062b366",
-            "https://kick.com/raycode?clip=clip_01",
-            "https://kick.com/raycode/clips",
-            "https://kick.com/search",
-            "https://example.com/raycode",
-        ] {
-            assert_eq!(channel_slug(url), None, "{url}");
-        }
-        assert_eq!(
-            validate_url("kick.com/raycode").unwrap(),
-            "https://kick.com/raycode"
-        );
-    }
-
-    #[test]
-    fn channel_listing() {
-        let json = r#"{"entries":[
-          {"id":"01a2-b","title":"A","duration":7919,"timestamp":1000,"availability":"public"},
-          {"id":"01a3","availability":"subscriber_only","is_live":true},
-          {"id":"../x"}]}"#;
-        let v = parse_channel(json, "raycode").unwrap();
-        assert_eq!(v.len(), 2);
-        assert_eq!(v[0].url, "https://kick.com/raycode/videos/01a2-b");
-        assert!(v[1].sub_only && v[1].live);
-        assert!(parse_channel(r#"{"entries":[]}"#, "x").is_err());
-        assert_eq!(age(0, 3 * 86_400 + 5), "3 days ago");
-    }
-
-    #[test]
-    fn user_dirs_and_download_progress() {
+    fn user_dirs() {
         let home = Path::new("/home/u");
         let dirs = "# x\nXDG_DOWNLOAD_DIR=\"$HOME/بارگیری‌ها\"\n";
         assert_eq!(parse_user_dirs(dirs, home), Some(home.join("بارگیری‌ها")));
@@ -498,12 +266,6 @@ mod tests {
             parse_user_dirs("XDG_DOWNLOAD_DIR=\"/data/dl\"", home),
             Some("/data/dl".into())
         );
-        let p = parse_download_progress("PROG 25 100  3.1% 2.00MiB/s").unwrap();
-        assert_eq!(p, (0.25, "2.00MiB/s".to_string()));
-        let p = parse_download_progress("PROG NA NA 50.0% Unknown B/s").unwrap();
-        assert_eq!(p, (0.5, String::new()));
-        assert_eq!(parse_download_progress("[download] 5%"), None);
-        assert!(is_video_file(Path::new("a.MP4")) && !is_video_file(Path::new("a.part")));
     }
 
     #[test]
@@ -511,23 +273,6 @@ mod tests {
         assert_eq!(sanitize_name("../a/b: c?"), "a b c");
         assert_eq!(sanitize_name("  "), "clip");
         assert!(sanitize_name(&"ک".repeat(300)).len() <= 180);
-    }
-
-    #[test]
-    fn metadata_picks_streams_and_rejects_local_urls() {
-        let json = r#"{"title":"T","duration":100,"url":"https://x/1080.m3u8",
-          "http_headers":{"User-Agent":"UA"},
-          "formats":[{"height":160,"url":"https://x/160.m3u8"},
-                     {"height":480,"url":"https://x/480.m3u8"},
-                     {"height":1080,"url":"https://x/1080.m3u8"}]}"#;
-        let v = parse_metadata(json).unwrap();
-        assert_eq!(v.preview.url, "https://x/480.m3u8");
-        assert_eq!(
-            v.best.headers,
-            [("User-Agent".to_string(), "UA".to_string())]
-        );
-        assert!(parse_metadata(r#"{"url":"file:///etc/passwd"}"#).is_err());
-        assert!(parse_metadata(r#"{"url":"https://x","is_live":true}"#).is_err());
     }
 
     #[test]

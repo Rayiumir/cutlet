@@ -96,7 +96,7 @@ fn videos_in(dir: &Path) -> Vec<PathBuf> {
     let mut videos: Vec<_> = entries
         .filter_map(Result::ok)
         .map(|e| e.path())
-        // yt-dlp intermediate files like `name.f1.mp4` or `.temp.mp4` are incomplete.
+        // Incomplete files like `.temp.mp4` are not shown.
         .filter(|p| is_video_file(p) && p.is_file() && !p.to_string_lossy().ends_with(".temp.mp4"))
         .map(|p| (p.metadata().and_then(|m| m.modified()).ok(), p))
         .collect();
@@ -558,7 +558,10 @@ impl State {
             handle.update(move |s, _| {
                 s.editor.export = None;
                 s.status = match result {
-                    Ok(path) => Status::Done(trf!("editor.clip_saved", path = path.display())),
+                    Ok(path) => {
+                        s.toast(trf!("editor.clip_saved", path = path.display()));
+                        Status::Done(trf!("editor.clip_saved", path = path.display()))
+                    }
                     Err(e) => Status::Error(e),
                 };
             });

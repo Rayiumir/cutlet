@@ -1,4 +1,4 @@
-//! Settings tab: proxy, folders, cut type, yt-dlp and shortcuts.
+//! Settings tab: proxy, folders, cut type and shortcuts.
 
 use std::path::PathBuf;
 
@@ -8,7 +8,6 @@ use rune::{El, FileDialogOptions, ScrollSpec, TextEdit, Tx, col, row, text};
 use crate::icons;
 use crate::logic::parse_proxy;
 use crate::settings::Settings;
-use crate::ytdlp;
 
 use super::dropdown::{self, Menu};
 use super::widgets::{button, card, labelled, ltr_field, primary};
@@ -179,10 +178,6 @@ pub fn view(s: &State) -> El {
     } else {
         tr!("settings_tab.fast_cut_no_quality_loss")
     };
-    let ytdlp_state = match ytdlp::installed() {
-        Some(path) => format!("yt-dlp: \u{2066}{}\u{2069}", path.display()),
-        None => tr!("settings_tab.yt_dlp_has_not_been").into(),
-    };
     let tools = card("tools")
         .w_full()
         .child(heading(tr!("settings_tab.cutting_and_tools")))
@@ -191,21 +186,6 @@ pub fn view(s: &State) -> El {
                 .w_full()
                 .on_press(|s: &mut State| s.form.exact = !s.form.exact),
         )
-        .child(
-            button(
-                "ytdlp",
-                tr!("settings_tab.download_update_yt_dlp"),
-                &icons::REFRESH,
-            )
-            .w_full()
-            .on_press(|s: &mut State| {
-                // A newly entered proxy should be applied here as well.
-                if s.apply_settings() {
-                    s.fetch_ytdlp();
-                }
-            }),
-        )
-        .child(note(ytdlp_state))
         .child(note(
             tr!("settings_tab.editor_shortcuts_space_play_pause").into(),
         ));
@@ -216,6 +196,7 @@ pub fn view(s: &State) -> El {
         .on_press(|s: &mut State| {
             if s.apply_settings() {
                 s.status = Status::Done(tr!("settings_tab.settings_saved").into());
+                s.toast(tr!("settings_tab.settings_saved").to_owned());
             }
         });
 

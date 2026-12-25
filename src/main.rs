@@ -12,8 +12,8 @@ mod logic;
 mod playback;
 mod settings;
 mod ui;
+mod update;
 mod watermark;
-mod ytdlp;
 
 use rune::{App, AppSpec};
 

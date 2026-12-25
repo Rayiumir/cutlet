@@ -1,0 +1,12 @@
+[Desktop Entry]
+Name=Cutlet
+GenericName=Video Editor
+Comment=make offline videos
+Exec=cutlet
+TryExec=cutlet
+Icon=cutlet
+Type=Application
+Categories=AudioVideo;Video;
+Terminal=false
+StartupNotify=true
+MimeType=video/mp4;video/mpeg;video/webm;video/quicktime;video/x-matroska;video/x-flv;video/avi;
