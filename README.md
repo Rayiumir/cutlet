@@ -1,4 +1,8 @@
-# Cutlet
+<p align="center">
+  <img src="logo/cutlet-dark.png" alt="Gologah logo" width="128">
+</p>
+
+<h1 align="center">Cutlet</h1>
 
 A simple offline video editor for Linux and Windows. Cut out the part of a video you want, add a logo or text, and save it.
 
