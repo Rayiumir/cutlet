@@ -1,6 +1,6 @@
 [package]
 name = "rune"
-version = "0.2.1-stub"
+version = "0.3.0-stub"
 edition = "2024"
 
 [dependencies]
