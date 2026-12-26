@@ -1,79 +1,232 @@
-//! Offline setup of FFmpeg from a package file. Nothing here uses the network.
+//! Offline installation of FFmpeg from the packages in the `ffmpeg` folder, and the check that
+//! tells a complete installation from a defective one. Nothing here uses the network.
 
-use std::fs;
+use std::fs::{self, File};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+
+use sha2::{Digest, Sha256};
 
 const PROGRAMS: [&str; 3] = ["ffmpeg", "ffprobe", "ffplay"];
+/// Lists what was installed: SHA-256, size and name of each program.
+const MANIFEST: &str = "manifest.txt";
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum System {
+    Windows,
+    Linux,
+    Macos,
+}
+
+impl System {
+    pub const ALL: [System; 3] = [System::Windows, System::Linux, System::Macos];
+
+    pub fn current() -> System {
+        match std::env::consts::OS {
+            "windows" => System::Windows,
+            "macos" => System::Macos,
+            _ => System::Linux,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            System::Windows => "Windows",
+            System::Linux => "Linux",
+            System::Macos => "macOS",
+        }
+    }
+}
+
+/// Where the FFmpeg that Cutlet runs comes from.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Source {
+    /// Installed from a package in the settings
+    Cutlet,
+    /// Shipped inside the installer
+    Included,
+    /// Installed on the computer by other means (a package manager, `PATH`)
+    System,
+    /// Named by the `FFMPEG`, `FFPROBE` or `FFPLAY` environment variables
+    Custom,
+}
+
+/// The state of the FFmpeg that Cutlet would use.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Health {
+    /// Not found anywhere
+    Missing,
+    /// Complete and working
+    Installed(Source),
+    /// Incomplete or damaged, with the reason
+    Defective(String),
+}
 
 /// The package made for this computer, as named on the releases page.
 pub fn package_name() -> String {
+    let os = match System::current() {
+        System::Windows => "windows",
+        System::Linux => "linux",
+        System::Macos => "macos",
+    };
     let arch = match std::env::consts::ARCH {
         "aarch64" => "arm64",
         other => other,
     };
-    format!("cutlet-ffmpeg-{}-{arch}.tar.gz", std::env::consts::OS)
+    format!("cutlet-ffmpeg-{os}-{arch}.tar.gz")
 }
 
-/// The system's name, for button labels.
-pub fn system_name() -> &'static str {
-    match std::env::consts::OS {
-        "windows" => "Windows",
-        "macos" => "macOS",
-        _ => "Linux",
+/// The package in the `ffmpeg` folder that comes with the app, if it is there.
+pub fn find_package() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    let mut folders = vec![
+        // Windows installer and portable copy
+        dir.join("ffmpeg"),
+        // .deb
+        dir.join("../lib/cutlet/ffmpeg"),
+        // macOS app
+        dir.join("../Resources/ffmpeg"),
+    ];
+    // `cargo run`: the project's own folder.
+    if cfg!(debug_assertions) {
+        folders.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("ffmpeg"));
     }
+    let name = package_name();
+    folders
+        .into_iter()
+        .map(|folder| folder.join(&name))
+        .find(|path| path.is_file())
 }
 
 fn program(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX))
 }
 
-/// Installs the programs from `package` into the folder `target`. An earlier copy stays as it
-/// was unless the new one is complete and runs.
-pub fn install(package: &Path, target: &Path) -> Result<(), String> {
-    let unpacked = target.with_extension("unpacked");
-    let staged = target.with_extension("new");
+fn unpack_dir(target: &Path) -> PathBuf {
+    target.with_extension("unpacked")
+}
+
+fn stage_dir(target: &Path) -> PathBuf {
+    target.with_extension("new")
+}
+
+/// Judges exactly what Cutlet would run. `commands` are ffmpeg, ffprobe and ffplay as resolved
+/// for running them, `target` is where packages are installed, and `included` is the folder
+/// shipped with the app. Runs the programs, so call it off the UI thread.
+pub fn check(
+    target: &Path,
+    included: Option<&Path>,
+    commands: &[PathBuf; 3],
+    custom: bool,
+) -> Health {
+    let interrupted = unpack_dir(target).exists() || stage_dir(target).exists();
+    let (source, sound) = if custom {
+        (Source::Custom, Ok(()))
+    } else if target.exists() {
+        (Source::Cutlet, check_manifest(target))
+    } else if interrupted {
+        return Health::Defective(tr!("ffmpeg_setup.interrupted").to_string());
+    } else if included.is_some() {
+        (Source::Included, Ok(()))
+    } else if commands.iter().all(|command| is_absent(command)) {
+        return Health::Missing;
+    } else {
+        (Source::System, Ok(()))
+    };
+    match sound.and_then(|()| verify(commands, |_| {})) {
+        Ok(()) => Health::Installed(source),
+        Err(reason) => Health::Defective(reason),
+    }
+}
+
+/// Whether there is no such program at all.
+fn is_absent(command: &Path) -> bool {
+    Command::new(command)
+        .arg("-version")
+        .stdin(Stdio::null())
+        .output()
+        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+}
+
+fn programs_in(dir: &Path) -> [PathBuf; 3] {
+    PROGRAMS.map(|name| program(dir, name))
+}
+
+/// Installs the programs from `package` into the folder `target`, reporting progress from 0
+/// to 1. An earlier copy stays as it was unless the new one is complete and runs.
+pub fn install(package: &Path, target: &Path, mut progress: impl FnMut(f32)) -> Result<(), String> {
+    let unpacked = unpack_dir(target);
+    let staged = stage_dir(target);
     let _ = fs::remove_dir_all(&unpacked);
     let _ = fs::remove_dir_all(&staged);
-    let result = unpack(package, &unpacked)
-        .and_then(|()| stage(&unpacked, &staged))
-        .and_then(|()| verify(&staged))
+    let result = unpack(package, &unpacked, |done| progress(done * 0.6))
+        .and_then(|()| stage(&unpacked, &staged, |done| progress(0.6 + done * 0.2)))
+        .and_then(|()| verify(&programs_in(&staged), |done| progress(0.8 + done * 0.2)))
         .and_then(|()| replace(&staged, target));
     let _ = fs::remove_dir_all(&unpacked);
     let _ = fs::remove_dir_all(&staged);
     result
 }
 
-/// Deletes the copy installed from a package.
-pub fn remove(target: &Path) -> Result<(), String> {
-    fs::remove_dir_all(target).map_err(save_error)
-}
-
 fn save_error(e: std::io::Error) -> String {
     trf!("ffmpeg_setup.could_not_save", e = e)
 }
 
-fn unpack(package: &Path, into: &Path) -> Result<(), String> {
+fn open_error(e: impl std::fmt::Display) -> String {
+    trf!("ffmpeg_setup.could_not_open", e = e)
+}
+
+fn wrong_package() -> String {
+    trf!("ffmpeg_setup.wrong_package", package = package_name())
+}
+
+/// Feeds the package to `tar`, so that the part already read is the progress.
+fn unpack(package: &Path, into: &Path, mut progress: impl FnMut(f32)) -> Result<(), String> {
+    let mut file = File::open(package).map_err(open_error)?;
+    let total = file.metadata().map_err(open_error)?.len().max(1);
     fs::create_dir_all(into).map_err(save_error)?;
     // Windows 10 and later ship tar; name it in full so that no other tar on PATH is used.
     let tar = match std::env::var_os("SystemRoot") {
         Some(root) if cfg!(windows) => PathBuf::from(root).join("System32").join("tar.exe"),
         _ => PathBuf::from("tar"),
     };
-    let out = Command::new(tar)
-        .arg("-xzf")
-        .arg(package)
-        .arg("-C")
+    let mut child = Command::new(tar)
+        .args(["-xzf", "-", "-C"])
         .arg(into)
-        .output()
-        .map_err(|e| trf!("ffmpeg_setup.could_not_open", e = e))?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(trf!(
-            "ffmpeg_setup.could_not_open",
-            e = String::from_utf8_lossy(&out.stderr).trim()
-        ))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(open_error)?;
+    let mut buffer = vec![0; 64 * 1024];
+    let mut fed = 0;
+    let mut read_error = None;
+    if let Some(mut input) = child.stdin.take() {
+        loop {
+            match file.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(count) => {
+                    // A failed write means tar stopped; its message says why.
+                    if input.write_all(&buffer[..count]).is_err() {
+                        break;
+                    }
+                    fed += count as u64;
+                    progress(fed as f32 / total as f32);
+                }
+                Err(e) => {
+                    read_error = Some(e);
+                    break;
+                }
+            }
+        }
+    }
+    let out = child.wait_with_output().map_err(open_error)?;
+    match read_error {
+        Some(e) => Err(open_error(e)),
+        None if out.status.success() => Ok(()),
+        None => Err(open_error(String::from_utf8_lossy(&out.stderr).trim())),
     }
 }
 
@@ -82,16 +235,39 @@ fn is_plain_file(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
 }
 
-/// Copies what belongs to the package, and nothing else.
-fn stage(from: &Path, to: &Path) -> Result<(), String> {
+/// Size and SHA-256 of a file.
+fn fingerprint(path: &Path) -> std::io::Result<(u64, String)> {
+    let mut file = File::open(path)?;
+    let mut hash = Sha256::new();
+    let mut buffer = vec![0; 64 * 1024];
+    let mut size = 0;
+    loop {
+        let count = file.read(&mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        hash.update(&buffer[..count]);
+        size += count as u64;
+    }
+    let digest = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    Ok((size, digest))
+}
+
+/// Copies what belongs to the package, and nothing else, and writes the manifest.
+fn stage(from: &Path, to: &Path, mut progress: impl FnMut(f32)) -> Result<(), String> {
     let licences = to.join("licenses");
     fs::create_dir_all(&licences).map_err(save_error)?;
-    for name in PROGRAMS {
+    let mut manifest = String::new();
+    for (index, name) in PROGRAMS.into_iter().enumerate() {
         let source = program(from, name);
         if !is_plain_file(&source) {
-            return Err(trf!("ffmpeg_setup.wrong_package", package = package_name()));
+            return Err(wrong_package());
         }
-        fs::copy(source, program(to, name)).map_err(save_error)?;
+        let copy = program(to, name);
+        fs::copy(source, &copy).map_err(save_error)?;
+        let (size, digest) = fingerprint(&copy).map_err(save_error)?;
+        manifest.push_str(&format!("{digest} {size} {name}\n"));
+        progress((index + 1) as f32 / PROGRAMS.len() as f32);
     }
     let notice = from.join("NOTICE.txt");
     if is_plain_file(&notice) {
@@ -105,30 +281,59 @@ fn stage(from: &Path, to: &Path) -> Result<(), String> {
             }
         }
     }
+    fs::write(to.join(MANIFEST), manifest).map_err(save_error)
+}
+
+/// Every program listed at installation is still there, unchanged.
+fn check_manifest(dir: &Path) -> Result<(), String> {
+    let manifest = fs::read_to_string(dir.join(MANIFEST))
+        .map_err(|_| tr!("ffmpeg_setup.interrupted").to_string())?;
+    for name in PROGRAMS {
+        let expected = manifest.lines().find_map(|line| {
+            let mut fields = line.split(' ');
+            let (digest, size) = (fields.next()?, fields.next()?.parse::<u64>().ok()?);
+            (fields.next()? == name).then(|| (size, digest.to_string()))
+        });
+        let actual = fingerprint(&program(dir, name)).ok();
+        if actual.is_none() {
+            return Err(trf!("ffmpeg_setup.file_missing", name = name));
+        }
+        if actual != expected {
+            return Err(trf!("ffmpeg_setup.file_changed", name = name));
+        }
+    }
     Ok(())
 }
 
 /// Each program must run here, and FFmpeg must have what Cutlet needs.
-fn verify(dir: &Path) -> Result<(), String> {
-    let output = |name: &str, argument: &str| {
-        Command::new(program(dir, name))
+fn verify(commands: &[PathBuf; 3], mut progress: impl FnMut(f32)) -> Result<(), String> {
+    // (program, argument, what its output must mention)
+    let checks = [
+        (0, "-version", ""),
+        (1, "-version", ""),
+        (2, "-version", ""),
+        (0, "-encoders", "libx264"),
+        (0, "-filters", "drawtext"),
+    ];
+    for (done, (index, argument, needed)) in checks.into_iter().enumerate() {
+        let name = PROGRAMS[index];
+        let out = Command::new(&commands[index])
             .args(["-hide_banner", argument])
+            .stdin(Stdio::null())
             .output()
-            .ok()
-            .filter(|out| out.status.success())
-            .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
-            .ok_or_else(|| trf!("ffmpeg_setup.wrong_package", package = package_name()))
-    };
-    for name in PROGRAMS {
-        output(name, "-version")?;
+            .map_err(|e| match e.kind() {
+                std::io::ErrorKind::NotFound => trf!("ffmpeg_setup.file_missing", name = name),
+                _ => trf!("ffmpeg_setup.does_not_work", name = name),
+            })?;
+        if !out.status.success() {
+            return Err(trf!("ffmpeg_setup.does_not_work", name = name));
+        }
+        if !String::from_utf8_lossy(&out.stdout).contains(needed) {
+            return Err(trf!("ffmpeg_setup.lacks", name = name, feature = needed));
+        }
+        progress((done + 1) as f32 / checks.len() as f32);
     }
-    if output("ffmpeg", "-encoders")?.contains("libx264")
-        && output("ffmpeg", "-filters")?.contains("drawtext")
-    {
-        Ok(())
-    } else {
-        Err(trf!("ffmpeg_setup.wrong_package", package = package_name()))
-    }
+    Ok(())
 }
 
 fn replace(staged: &Path, target: &Path) -> Result<(), String> {
@@ -151,7 +356,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     #[test]
-    fn installs_only_a_working_package_and_keeps_the_old_copy_otherwise() {
+    fn tells_installed_from_missing_and_defective() {
         let root = std::env::temp_dir().join(format!("cutlet-ffmpeg-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let pack = |name: &str, programs: &[&str]| {
@@ -175,13 +380,43 @@ mod tests {
             file
         };
         let target = root.join("installed");
+        let good = pack("good", &PROGRAMS);
+        let installed = Health::Installed(Source::Cutlet);
+        let check_copy = |target: &Path| check(target, None, &programs_in(target), false);
+        assert_eq!(check_copy(&target), Health::Missing);
 
-        install(&pack("good", &PROGRAMS), &target).unwrap();
-        assert!(is_plain_file(&target.join("ffplay")));
-        assert!(install(&pack("partial", &["ffmpeg"]), &target).is_err());
-        assert!(is_plain_file(&target.join("ffplay")));
-        remove(&target).unwrap();
-        assert!(!target.exists());
+        // Programs that are on the computer already count as installed.
+        let system = programs_in(&root.join("good"));
+        assert_eq!(
+            check(&target, None, &system, false),
+            Health::Installed(Source::System)
+        );
+        fs::remove_file(&system[2]).unwrap();
+        assert!(matches!(
+            check(&target, None, &system, false),
+            Health::Defective(_)
+        ));
+
+        let mut steps = Vec::new();
+        install(&good, &target, |p| steps.push(p)).unwrap();
+        assert_eq!(check_copy(&target), installed);
+        assert!(steps.windows(2).all(|w| w[0] <= w[1]));
+        assert_eq!(steps.last(), Some(&1.0));
+
+        // A failed installation leaves the working copy alone.
+        assert!(install(&pack("partial", &["ffmpeg"]), &target, |_| {}).is_err());
+        assert_eq!(check_copy(&target), installed);
+
+        fs::remove_file(target.join("ffplay")).unwrap();
+        assert!(matches!(check_copy(&target), Health::Defective(_)));
+        install(&good, &target, |_| {}).unwrap();
+        fs::write(target.join("ffprobe"), "cut short").unwrap();
+        assert!(matches!(check_copy(&target), Health::Defective(_)));
+
+        // Interrupted before anything was put in place.
+        fs::remove_dir_all(&target).unwrap();
+        fs::create_dir_all(unpack_dir(&target)).unwrap();
+        assert!(matches!(check_copy(&target), Health::Defective(_)));
         let _ = fs::remove_dir_all(&root);
     }
 }

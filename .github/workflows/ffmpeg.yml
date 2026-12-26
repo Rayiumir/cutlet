@@ -1,0 +1,81 @@
+# Builds the FFmpeg packages for every system. The release workflow calls it; run it by hand
+# (Actions > FFmpeg packages > Run workflow) to get the packages without making a release.
+name: FFmpeg packages
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build FFmpeg (${{ matrix.name }})
+    strategy:
+      matrix:
+        include:
+          - { name: linux, os: ubuntu-22.04 }
+          - { name: windows, os: windows-latest }
+          - { name: macos-arm64, os: macos-latest }
+          - { name: macos-x86_64, os: macos-15-intel }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: ffmpeg-${{ matrix.name }}.tar.gz
+          key: ffmpeg-${{ matrix.name }}-${{ hashFiles('packaging/ffmpeg/build.sh') }}
+
+      - name: Install build tools (Linux)
+        if: matrix.name == 'linux' && steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes nasm cmake ninja-build pkg-config libasound2-dev libpulse-dev
+          pipx install meson==1.7.0
+
+      - name: Install build tools (macOS)
+        if: startsWith(matrix.name, 'macos') && steps.cache.outputs.cache-hit != 'true'
+        run: brew install nasm meson ninja pkg-config
+
+      - name: Set up MSYS2 (Windows)
+        if: matrix.name == 'windows' && steps.cache.outputs.cache-hit != 'true'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            git make diffutils
+            mingw-w64-x86_64-gcc mingw-w64-x86_64-nasm mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-meson mingw-w64-x86_64-ninja mingw-w64-x86_64-pkgconf
+
+      - name: Build (Linux, macOS)
+        if: matrix.name != 'windows' && steps.cache.outputs.cache-hit != 'true'
+        run: |
+          bash packaging/ffmpeg/build.sh ffmpeg-out
+          tar -czf "ffmpeg-${{ matrix.name }}.tar.gz" -C ffmpeg-out .
+
+      - name: Build (Windows)
+        if: matrix.name == 'windows' && steps.cache.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: |
+          bash packaging/ffmpeg/build.sh ffmpeg-out
+          tar -czf ffmpeg-windows.tar.gz -C ffmpeg-out .
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ffmpeg-${{ matrix.name }}.tar.gz
+          archive: false
+          if-no-files-found: error
+
+      # The GPL requires the source to be offered together with the binaries.
+      - name: Pack the FFmpeg source
+        if: matrix.name == 'linux'
+        run: bash packaging/ffmpeg/build.sh --source dist/cutlet-ffmpeg-source.tar.xz
+
+      - uses: actions/upload-artifact@v7
+        if: matrix.name == 'linux'
+        with:
+          path: dist/cutlet-ffmpeg-source.tar.xz
+          archive: false
+          if-no-files-found: error

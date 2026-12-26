@@ -29,6 +29,7 @@ Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 [Files]
 Source: "..\..\dist\cutlet-windows-x86_64.exe"; DestDir: "{app}"; DestName: "cutlet.exe"; Flags: ignoreversion
 Source: "..\ffmpeg\out\*.exe"; DestDir: "{app}\ffmpeg"; Flags: ignoreversion
+Source: "..\..\ffmpeg\cutlet-ffmpeg-windows-x86_64.tar.gz"; DestDir: "{app}\ffmpeg"; Flags: ignoreversion
 Source: "..\ffmpeg\out\NOTICE.txt"; DestDir: "{app}\ffmpeg\licenses"; Flags: ignoreversion
 Source: "..\ffmpeg\out\licenses\*"; DestDir: "{app}\ffmpeg\licenses"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion

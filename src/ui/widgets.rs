@@ -9,7 +9,7 @@ pub fn error_color() -> Color {
     rune::oklch(0.68, 0.18, 25.0)
 }
 
-fn white() -> Color {
+pub fn white() -> Color {
     rune::oklch(1.0, 0.0, 0.0)
 }
 

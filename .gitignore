@@ -2,3 +2,4 @@
 *.part
 /packaging/ffmpeg/out
 /ffmpeg-build
+/ffmpeg/*.tar.gz

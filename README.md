@@ -4,7 +4,7 @@
 
 <h1 align="center">Cutlet</h1>
 
-A simple offline video editor for Linux - Windows - MacOS. Cut out the part of a video you want, add a logo or text, and save it.
+A simple offline video editor for Linux and Windows. Cut out the part of a video you want, add a logo or text, and save it.
 
 ## Features
 
@@ -25,6 +25,8 @@ A simple offline video editor for Linux - Windows - MacOS. Cut out the part of a
 | Linux   | x86-64. The package is built on Ubuntu 22.04, so it needs that release or a system at least as new. |
 | Windows | 64-bit Windows 10 or 11 |
 
+Cutlet includes its own build of [FFmpeg](https://ffmpeg.org/), so you don't need to install it. The installers contain everything and work without an internet connection.
+
 ### Keyboard shortcuts
 
 | Key | Action |
@@ -33,18 +35,6 @@ A simple offline video editor for Linux - Windows - MacOS. Cut out the part of a
 | I / O | Set the start / end |
 | Left / Right | Move 5 seconds |
 | Shift + Left / Right | Move 30 seconds |
-
-## Settings
-
-| Setting | Meaning |
-|---------|---------|
-| Videos folder | Videos in this folder are listed under the drop area |
-| Created clips | Where clips are saved |
-| Interface language | English or Persian |
-| Cut type | Fast or exact |
-| Appearance | Dark or light |
-
-Settings are stored in `cutlet/settings.json` inside `$XDG_CONFIG_HOME` or `~/.config` (Linux), or `%APPDATA%` (Windows).
 
 ## Build from source
 
@@ -68,8 +58,4 @@ Some tests are skipped by default because they need FFmpeg with libx264: `cargo 
 ### Add a language
 
 Copy `locales/en.json` to `locales/<tag>.json`, translate it (including `_name` and `_direction`), and add it to `CATALOGS` in `src/i18n.rs`. The tests report missing keys.
-
-## Publish a release
-
-Raise `version` in `Cargo.toml`, run `cargo update --workspace`, and push both files to `main`. The release workflow builds FFmpeg, the `.deb`, the Windows installer and the macOS `.dmg`, and attaches the FFmpeg source. Installed copies offer the update when the new version number is higher than theirs.
 

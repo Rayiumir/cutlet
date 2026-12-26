@@ -43,8 +43,7 @@ pub struct State {
     pub handle: Option<AppHandle<State>>,
     /// The open dropdown menu
     pub menu: Option<dropdown::Menu>,
-    /// An FFmpeg package is being unpacked
-    pub ffmpeg_busy: bool,
+    pub ffmpeg: settings_tab::Ffmpeg,
 }
 
 impl State {
@@ -67,7 +66,7 @@ impl State {
             update: None,
             handle,
             menu: None,
-            ffmpeg_busy: false,
+            ffmpeg: settings_tab::Ffmpeg::default(),
         }
     }
 
@@ -106,6 +105,9 @@ impl State {
         self.pause();
         self.tab = tab;
         self.status = Status::Idle;
+        if tab == Tab::Settings {
+            self.check_ffmpeg();
+        }
         if tab == Tab::Editor {
             self.refresh_library();
         }

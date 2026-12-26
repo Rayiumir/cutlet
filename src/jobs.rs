@@ -52,9 +52,23 @@ pub(crate) fn tool(env: &str, default: &str) -> String {
         .map(|dir| dir.join(format!("{default}{}", std::env::consts::EXE_SUFFIX)))
         .filter(|path| path.is_file())
         .map_or_else(
-            || default.into(),
+            || system_program(default),
             |path| path.to_string_lossy().into_owned(),
         )
+}
+
+/// A program the user installed. Apps started from the macOS Finder don't have Homebrew's
+/// folders on their `PATH`, so look there too.
+fn system_program(name: &str) -> String {
+    if cfg!(target_os = "macos") {
+        for dir in ["/opt/homebrew/bin", "/usr/local/bin"] {
+            let path = Path::new(dir).join(name);
+            if path.is_file() {
+                return path.to_string_lossy().into_owned();
+            }
+        }
+    }
+    name.into()
 }
 
 pub(crate) fn spawn_error(name: &str, e: std::io::Error) -> String {
