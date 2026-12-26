@@ -1,2 +1,4 @@
 /target
 *.part
+/packaging/ffmpeg/out
+/ffmpeg-build

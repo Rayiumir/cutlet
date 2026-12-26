@@ -1,0 +1,222 @@
+#!/usr/bin/env bash
+# Builds the ffmpeg, ffprobe and ffplay that ship with Cutlet: only the parts the app uses,
+# with every library linked in statically.
+#
+#   packaging/ffmpeg/build.sh OUTPUT_DIR            build the binaries for this machine
+#   packaging/ffmpeg/build.sh --source FILE.tar.xz  pack the corresponding source (GPL)
+#
+# Needs: git, a C/C++ compiler, make, nasm, cmake, meson, ninja, pkg-config.
+# Linux also needs the ALSA and PulseAudio headers for sound (libasound2-dev libpulse-dev).
+# Windows: run inside an MSYS2 MINGW64 shell.
+#
+# The result is GPL-2.0-or-later, because it includes x264. See README.md in this folder.
+set -euo pipefail
+
+# name | repository | commit | release
+SOURCES="
+zlib      https://github.com/madler/zlib.git         51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf  v1.3.1
+x264      https://github.com/mirror/x264.git         c24e06c2e184345ceb33eb20a15d1024d9fd3497  stable-2024-09
+freetype  https://github.com/freetype/freetype.git   42608f77f20749dd6ddc9e0536788eaad70ea4b5  VER-2-13-3
+fribidi   https://github.com/fribidi/fribidi.git     68162babff4f39c4e2dc164a5e825af93bda9983  v1.0.16
+harfbuzz  https://github.com/harfbuzz/harfbuzz.git   3ef8709829a5884517ad91a97b32b9435b2f20d1  10.4.0
+dav1d     https://github.com/videolan/dav1d.git      42b2b24fb8819f1ed3643aa9cf2a62f03868e3aa  1.5.1
+sdl       https://github.com/libsdl-org/SDL.git      5d249570393f7a37e037abf22cd6012a4cc56a71  release-2.32.10
+ffmpeg    https://github.com/FFmpeg/FFmpeg.git       db69d06eeeab4f46da15030a80d539efb4503ca8  n7.1.1
+"
+
+here="$(cd "$(dirname "$0")" && pwd)"
+work="${FFMPEG_WORK:-$PWD/ffmpeg-build}"
+src="$work/src"
+deps="$work/deps"
+jobs="${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)}"
+read -r -a meson <<<"${MESON:-meson}"
+
+fetch() {
+  mkdir -p "$src"
+  while read -r name url commit _; do
+    [ -n "$name" ] || continue
+    if [ ! -d "$src/$name/.git" ]; then
+      git init -q "$src/$name"
+      git -C "$src/$name" config core.autocrlf false
+      git -C "$src/$name" fetch -q --depth 1 "$url" "$commit"
+      git -C "$src/$name" checkout -q FETCH_HEAD
+    fi
+    test "$(git -C "$src/$name" rev-parse HEAD)" = "$commit"
+  done <<<"$SOURCES"
+}
+
+if [ "${1:-}" = "--source" ]; then
+  out="${2:?usage: build.sh --source FILE.tar.xz}"
+  fetch
+  stage="$work/source/cutlet-ffmpeg-source"
+  rm -rf "$work/source"
+  mkdir -p "$stage" "$(dirname "$out")"
+  while read -r name _; do
+    [ -n "$name" ] || continue
+    git -C "$src/$name" archive --prefix="$name/" HEAD | tar -x -C "$stage"
+  done <<<"$SOURCES"
+  cp "$here/build.sh" "$here/README.md" "$stage/"
+  tar -cJf "$out" -C "$work/source" cutlet-ffmpeg-source
+  exit 0
+fi
+
+out="${1:?usage: build.sh OUTPUT_DIR}"
+mkdir -p "$out" "$deps"
+out="$(cd "$out" && pwd)"
+fetch
+
+# Only our own static libraries: nothing from the build machine may slip into the binaries.
+export PKG_CONFIG_PATH="$deps/lib/pkgconfig"
+export PKG_CONFIG_LIBDIR="$deps/lib/pkgconfig"
+
+system="$(uname -s)"
+exe=""
+threads="--enable-pthreads"
+cxx_lib="-lstdc++"
+ldflags="-L$deps/lib"
+case "$system" in
+  Linux)
+    # SDL needs the system's own pkg-config files to find the sound headers.
+    ;;
+  Darwin)
+    cxx_lib="-lc++"
+    export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
+    ;;
+  MINGW* | MSYS*)
+    exe=".exe"
+    threads="--enable-w32threads"
+    ldflags="$ldflags -static"
+    ;;
+  *)
+    echo "unsupported system: $system" >&2
+    exit 1
+    ;;
+esac
+
+meson_lib() {
+  local name="$1"
+  shift
+  rm -rf "$work/build/$name"
+  "${meson[@]}" setup "$work/build/$name" "$src/$name" --prefix="$deps" --libdir=lib \
+    --buildtype=release --default-library=static --wrap-mode=nofallback "$@"
+  "${meson[@]}" install -C "$work/build/$name"
+}
+
+echo "== zlib"
+rm -rf "$work/build/zlib" && mkdir -p "$work/build" && cp -r "$src/zlib" "$work/build/zlib"
+if [ -n "$exe" ]; then
+  make -C "$work/build/zlib" -f win32/Makefile.gcc -j"$jobs" libz.a
+  make -C "$work/build/zlib" -f win32/Makefile.gcc install BINARY_PATH="$deps/bin" \
+    INCLUDE_PATH="$deps/include" LIBRARY_PATH="$deps/lib" prefix="$deps"
+else
+  (cd "$work/build/zlib" && ./configure --static --prefix="$deps" && make -j"$jobs" install)
+fi
+
+echo "== x264"
+rm -rf "$work/build/x264" && mkdir -p "$work/build/x264"
+(cd "$work/build/x264" &&
+  "$src/x264/configure" --prefix="$deps" --enable-static --enable-pic --disable-cli --disable-opencl &&
+  make -j"$jobs" install)
+
+echo "== freetype"
+meson_lib freetype -Dharfbuzz=disabled -Dbrotli=disabled -Dbzip2=disabled -Dpng=disabled \
+  -Dzlib=system -Dtests=disabled
+
+echo "== fribidi"
+meson_lib fribidi -Ddocs=false -Dtests=false -Dbin=false
+
+echo "== harfbuzz"
+meson_lib harfbuzz -Dfreetype=enabled -Dglib=disabled -Dgobject=disabled -Dcairo=disabled \
+  -Dicu=disabled -Dchafa=disabled -Dtests=disabled -Ddocs=disabled -Dutilities=disabled
+
+echo "== dav1d"
+meson_lib dav1d -Denable_tools=false -Denable_tests=false
+
+echo "== SDL (for ffplay's sound)"
+rm -rf "$work/build/sdl"
+(
+  # SDL looks for the system's sound libraries, which it loads at run time.
+  unset PKG_CONFIG_LIBDIR
+  cmake -S "$src/sdl" -B "$work/build/sdl" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX="$deps" -DCMAKE_INSTALL_LIBDIR=lib \
+    -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TEST=OFF
+)
+cmake --build "$work/build/sdl" --parallel "$jobs"
+cmake --install "$work/build/sdl"
+# Without these the preview would be silent, so don't let that slip into a release.
+if [ "$system" = Linux ] && [ -z "${ALLOW_SILENT:-}" ]; then
+  for driver in ALSA PULSEAUDIO; do
+    grep -rqs "define SDL_AUDIO_DRIVER_$driver 1" "$deps/include/SDL2" || {
+      echo "SDL was built without $driver: install libasound2-dev and libpulse-dev" >&2
+      exit 1
+    }
+  done
+fi
+
+# What Cutlet asks of FFmpeg:
+#   read   any video (all built-in decoders and demuxers, plus dav1d for AV1) and images
+#   write  H.264 + AAC in MP4 (or copy the streams), raw frames and WAV for the preview
+#   filter rotate, scale, pad, watermark and intro overlay, text (Persian needs HarfBuzz
+#          and FriBidi)
+encoders=libx264,aac,rawvideo,pcm_s16le,wrapped_avframe
+muxers=mp4,mov,rawvideo,wav,null
+filters=aformat,anull,aresample,atempo,atrim,color,colorchannelmixer,crop,drawtext,format,fps
+filters=$filters,hflip,null,overlay,pad,rotate,scale,setpts,setsar,transpose,trim,vflip,vstack
+protocols=file,pipe,tcp
+
+configure=(
+  --enable-gpl --enable-static --disable-shared --disable-autodetect --disable-doc --disable-debug
+  "$threads" --enable-network
+  --enable-zlib --enable-libx264 --enable-libfreetype --enable-libharfbuzz --enable-libfribidi
+  --enable-libdav1d --enable-sdl2
+  --enable-ffmpeg --enable-ffprobe --enable-ffplay
+  --disable-devices --disable-encoders --disable-muxers --disable-filters --disable-protocols
+  --enable-encoder="$encoders" --enable-muxer="$muxers" --enable-filter="$filters"
+  --enable-protocol="$protocols"
+)
+
+echo "== ffmpeg"
+rm -rf "$work/build/ffmpeg" && mkdir -p "$work/build/ffmpeg"
+(cd "$work/build/ffmpeg" &&
+  "$src/ffmpeg/configure" --prefix="$work/install" "${configure[@]}" \
+    --pkg-config-flags=--static --extra-cflags="-I$deps/include" --extra-ldflags="$ldflags" \
+    --extra-libs="$cxx_lib" &&
+  make -j"$jobs")
+
+for name in ffmpeg ffprobe ffplay; do
+  cp "$work/build/ffmpeg/$name$exe" "$out/"
+done
+
+echo "== licences"
+licences="$out/licenses"
+rm -rf "$licences" && mkdir -p "$licences"
+cp "$src/ffmpeg/COPYING.GPLv2" "$licences/GPL-2.0.txt"
+cp "$src/ffmpeg/COPYING.LGPLv2.1" "$licences/LGPL-2.1.txt"
+cp "$src/ffmpeg/LICENSE.md" "$licences/FFmpeg.md"
+cp "$src/x264/COPYING" "$licences/x264.txt"
+cp "$src/freetype/docs/FTL.TXT" "$licences/FreeType.txt"
+cp "$src/fribidi/COPYING" "$licences/FriBidi.txt"
+cp "$src/harfbuzz/COPYING" "$licences/HarfBuzz.txt"
+cp "$src/dav1d/COPYING" "$licences/dav1d.txt"
+cp "$src/sdl/LICENSE.txt" "$licences/SDL.txt"
+cp "$src/zlib/LICENSE" "$licences/zlib.txt"
+
+{
+  echo "FFmpeg, FFprobe and FFplay as shipped with Cutlet"
+  echo
+  echo "These programs are free software under the GNU General Public License, version 2 or"
+  echo "later (they include x264). Cutlet runs them as separate programs. The licence texts are"
+  echo "in the licenses folder. The complete corresponding source, with the script that builds"
+  echo "these binaries, is the file cutlet-ffmpeg-source.tar.xz attached to the same release:"
+  echo "https://github.com/Rayiumir/cutlet/releases"
+  echo
+  echo "Portions of this software are copyright (c) The FreeType Project (https://freetype.org)."
+  echo "All rights reserved."
+  echo
+  echo "Sources:"
+  echo "$SOURCES"
+  echo "FFmpeg configure options:"
+  printf '  %s\n' "${configure[@]}"
+} >"$out/NOTICE.txt"
+
+"$out/ffmpeg$exe" -hide_banner -version

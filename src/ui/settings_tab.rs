@@ -5,9 +5,10 @@ use std::path::{Path, PathBuf};
 use rune::tok::{self, type_};
 use rune::{El, FileDialogOptions, ScrollSpec, TextEdit, Tx, col, row, text};
 
+use crate::ffmpeg_setup;
 use crate::icons;
 use crate::jobs;
-use crate::settings::Settings;
+use crate::settings::{self, Settings};
 
 use super::dropdown::{self, Menu};
 use super::widgets::{button, card, labelled, ltr_field, primary};
@@ -252,24 +253,61 @@ pub fn view(s: &State) -> El {
         .child(row().w_full().justify_center().child(save))
 }
 
-/// Says which FFmpeg is in use, with the licences of the bundled one.
+/// Which FFmpeg is in use, and the offline setup from a package file.
 fn ffmpeg_info(s: &State) -> El {
     let dark_mode = s.settings.dark_mode;
     let t = tok::theme(dark_mode);
-    let bundled = jobs::bundled_dir();
-    let note = match bundled {
-        Some(_) => tr!("settings_tab.ffmpeg_bundled"),
-        None => tr!("settings_tab.ffmpeg_system"),
-    };
-    let info = col().key("ffmpeg-info").w_full().gap(6.0).child(
-        text(note)
+    let note = |message: String| {
+        text(message)
             .font(type_::LABEL)
             .color(t.text_secondary)
             .w_full()
-            .wrap(),
-    );
-    // The .deb and the macOS app keep the licence texts elsewhere than the Windows installer.
-    let licences = bundled.and_then(|dir| {
+            .wrap()
+    };
+    let installed = jobs::installed_dir();
+    let bundled = jobs::bundled_dir();
+    let state = match (&installed, &bundled) {
+        (Some(_), _) => tr!("settings_tab.ffmpeg_installed_copy"),
+        (None, Some(_)) => tr!("settings_tab.ffmpeg_bundled"),
+        (None, None) => tr!("settings_tab.ffmpeg_system"),
+    };
+    let setup = match s.ffmpeg_busy {
+        true => tr!("settings_tab.ffmpeg_setting_up").to_string(),
+        false => trf!(
+            "settings_tab.ffmpeg_set_up",
+            system = ffmpeg_setup::system_name()
+        ),
+    };
+    let mut info = col()
+        .key("ffmpeg-info")
+        .w_full()
+        .gap(6.0)
+        .child(note(state.to_string()))
+        .child(note(trf!(
+            "settings_tab.ffmpeg_package_hint",
+            package = ffmpeg_setup::package_name()
+        )))
+        .child(
+            button("ffmpeg-set-up", &setup, &icons::FOLDER, dark_mode)
+                .w_full()
+                .h(34.0)
+                .on_press_tx(|s: &mut State, tx| s.set_up_ffmpeg(tx)),
+        );
+    if installed.is_some() {
+        info = info.child(
+            button(
+                "ffmpeg-remove",
+                tr!("settings_tab.ffmpeg_remove"),
+                &icons::FOLDER,
+                dark_mode,
+            )
+            .w_full()
+            .h(34.0)
+            .on_press(|s: &mut State| s.remove_ffmpeg()),
+        );
+    }
+    // The .deb and the macOS app keep the licence texts elsewhere than the other copies.
+    let licences = installed.or(bundled).and_then(|dir| {
         [
             dir.join("licenses"),
             dir.join("../Resources/ffmpeg"),
@@ -291,6 +329,53 @@ fn ffmpeg_info(s: &State) -> El {
             .on_press(move |s: &mut State| s.open_folder(folder.clone())),
         ),
         None => info,
+    }
+}
+
+impl State {
+    /// Asks for a package file and installs FFmpeg from it, without the network.
+    fn set_up_ffmpeg(&mut self, tx: &mut Tx) {
+        if self.ffmpeg_busy {
+            return;
+        }
+        let options = FileDialogOptions {
+            title: trf!(
+                "settings_tab.ffmpeg_package_hint",
+                package = ffmpeg_setup::package_name()
+            ),
+            ..Default::default()
+        }
+        .filter("tar.gz", &["gz"]);
+        tx.open_file(options, |s: &mut State, result, _| {
+            let package = match result {
+                Ok(Some(path)) => path,
+                Ok(None) => return,
+                Err(e) => return s.fail(trf!("ffmpeg_setup.could_not_open", e = e)),
+            };
+            let Some(handle) = s.handle.clone() else {
+                return;
+            };
+            s.ffmpeg_busy = true;
+            std::thread::spawn(move || {
+                let result = ffmpeg_setup::install(&package, &settings::ffmpeg_dir());
+                handle.update(move |s, _| {
+                    s.ffmpeg_busy = false;
+                    match result {
+                        Ok(()) => s.notify(tr!("settings_tab.ffmpeg_ready"), None, 5),
+                        Err(e) => s.fail(e),
+                    }
+                });
+            });
+        });
+    }
+
+    fn remove_ffmpeg(&mut self) {
+        if self.ffmpeg_busy {
+            return;
+        }
+        if let Err(e) = ffmpeg_setup::remove(&settings::ffmpeg_dir()) {
+            self.fail(e);
+        }
     }
 }
 

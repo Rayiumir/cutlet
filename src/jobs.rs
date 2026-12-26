@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::logic::{self, Stream, Video};
+use crate::settings;
 use crate::watermark::Overlay;
 
 pub const PREVIEW_W: u32 = 960;
@@ -32,13 +33,22 @@ pub fn bundled_dir() -> Option<PathBuf> {
         .then_some(found)
 }
 
-/// The ffmpeg/ffprobe/ffplay command: the environment variable if set, then the bundled
-/// program, then `PATH` (only for builds without a bundled FFmpeg).
+/// The folder of the FFmpeg set up from a package in the settings, if there is one.
+pub fn installed_dir() -> Option<PathBuf> {
+    let dir = settings::ffmpeg_dir();
+    dir.join(format!("ffmpeg{}", std::env::consts::EXE_SUFFIX))
+        .is_file()
+        .then_some(dir)
+}
+
+/// The ffmpeg/ffprobe/ffplay command: the environment variable if set, then the copy set up
+/// in the settings, then the bundled one, then `PATH`.
 pub(crate) fn tool(env: &str, default: &str) -> String {
     if let Ok(path) = std::env::var(env) {
         return path;
     }
-    bundled_dir()
+    installed_dir()
+        .or_else(bundled_dir)
         .map(|dir| dir.join(format!("{default}{}", std::env::consts::EXE_SUFFIX)))
         .filter(|path| path.is_file())
         .map_or_else(

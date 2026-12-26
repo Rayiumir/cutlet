@@ -43,6 +43,8 @@ pub struct State {
     pub handle: Option<AppHandle<State>>,
     /// The open dropdown menu
     pub menu: Option<dropdown::Menu>,
+    /// An FFmpeg package is being unpacked
+    pub ffmpeg_busy: bool,
 }
 
 impl State {
@@ -65,6 +67,7 @@ impl State {
             update: None,
             handle,
             menu: None,
+            ffmpeg_busy: false,
         }
     }
 

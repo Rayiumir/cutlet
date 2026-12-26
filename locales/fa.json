@@ -52,7 +52,7 @@
   "jobs.invalid_file_path": "مسیر فایل نامعتبر است",
   "jobs.the_video_duration_is_unknown": "مدت ویدیو مشخص نیست (استریم زنده؟)",
   "jobs.unknown_error": "خطای نامشخص",
-  "jobs.was_not_found_please_install": "{name} پیدا نشد؛ Cutlet را دوباره نصب کنید",
+  "jobs.was_not_found_please_install": "{name} پیدا نشد؛ FFmpeg را از تنظیمات نصب کنید",
   "playback.audio": "صدا: {e}",
   "settings_tab.browse": "انتخاب",
   "settings_tab.choose_folder": "انتخاب پوشه",
@@ -133,6 +133,15 @@
   "update.open_folder": "باز کردن پوشه",
   "update.version_is_on_the_releases_page": "کاتلت {version} در صفحهٔ انتشارها آماده است.",
   "settings_tab.ffmpeg_bundled": "کاتلت نسخه‌ی FFmpeg، FFprobe و FFplay خودش را دارد (GPL). به نصب جداگانه نیازی نیست.",
-  "settings_tab.ffmpeg_system": "این نسخه FFmpeg همراه ندارد و از FFmpeg نصب‌شده در سیستم استفاده می‌کند.",
-  "settings_tab.ffmpeg_licences": "مجوزهای FFmpeg"
+  "settings_tab.ffmpeg_system": "این نسخه FFmpeg همراه ندارد. از پایین آن را نصب کنید؛ تا آن زمان کاتلت از FFmpeg سیستم استفاده می‌کند.",
+  "settings_tab.ffmpeg_licences": "مجوزهای FFmpeg",
+  "settings_tab.ffmpeg_installed_copy": "از FFmpeg نصب‌شده از بسته استفاده می‌شود.",
+  "settings_tab.ffmpeg_set_up": "نصب FFmpeg برای {system}…",
+  "settings_tab.ffmpeg_setting_up": "در حال نصب FFmpeg…",
+  "settings_tab.ffmpeg_package_hint": "بدون اینترنت: این فایل را انتخاب کنید {package}",
+  "settings_tab.ffmpeg_ready": "FFmpeg آماده است",
+  "settings_tab.ffmpeg_remove": "حذف نسخه‌ی نصب‌شده",
+  "ffmpeg_setup.wrong_package": "این فایل FFmpeg سالمی برای این رایانه ندارد. این فایل را انتخاب کنید {package}",
+  "ffmpeg_setup.could_not_open": "بسته باز نشد: {e}",
+  "ffmpeg_setup.could_not_save": "FFmpeg ذخیره نشد: {e}"
 }

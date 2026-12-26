@@ -52,7 +52,7 @@
   "jobs.invalid_file_path": "Invalid file path",
   "jobs.the_video_duration_is_unknown": "The video duration is unknown (live stream?)",
   "jobs.unknown_error": "Unknown error",
-  "jobs.was_not_found_please_install": "{name} was not found; please reinstall Cutlet",
+  "jobs.was_not_found_please_install": "{name} was not found; set up FFmpeg in Settings",
   "playback.audio": "Audio: {e}",
   "settings_tab.browse": "Browse",
   "settings_tab.choose_folder": "Choose folder",
@@ -133,6 +133,15 @@
   "update.open_folder": "Open folder",
   "update.version_is_on_the_releases_page": "Cutlet {version} is available on the releases page.",
   "settings_tab.ffmpeg_bundled": "Cutlet includes its own FFmpeg, FFprobe and FFplay (GPL). No separate install is needed.",
-  "settings_tab.ffmpeg_system": "This build has no bundled FFmpeg, so it uses the one installed on your system.",
-  "settings_tab.ffmpeg_licences": "FFmpeg licences"
+  "settings_tab.ffmpeg_system": "No FFmpeg is included with this copy. Set it up below; until then Cutlet tries the one on your system.",
+  "settings_tab.ffmpeg_licences": "FFmpeg licences",
+  "settings_tab.ffmpeg_installed_copy": "Using the FFmpeg you set up from a package.",
+  "settings_tab.ffmpeg_set_up": "Set up FFmpeg for {system}…",
+  "settings_tab.ffmpeg_setting_up": "Setting up FFmpeg…",
+  "settings_tab.ffmpeg_package_hint": "Works offline: choose the file {package}",
+  "settings_tab.ffmpeg_ready": "FFmpeg is ready",
+  "settings_tab.ffmpeg_remove": "Remove the set-up copy",
+  "ffmpeg_setup.wrong_package": "This file does not hold a working FFmpeg for this computer. Choose {package}",
+  "ffmpeg_setup.could_not_open": "Could not open the package: {e}",
+  "ffmpeg_setup.could_not_save": "Could not save FFmpeg: {e}"
 }

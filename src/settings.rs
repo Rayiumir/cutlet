@@ -95,6 +95,11 @@ impl Default for Settings {
     }
 }
 
+/// Where FFmpeg set up from a package is kept.
+pub fn ffmpeg_dir() -> PathBuf {
+    config_root().join("cutlet").join("ffmpeg")
+}
+
 /// Helper files (font and watermark text), in the user's private folder.
 pub fn cache_dir() -> PathBuf {
     config_root().join("cutlet").join("cache")
