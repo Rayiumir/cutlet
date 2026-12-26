@@ -128,6 +128,47 @@ pub struct Video {
     /// Image dimensions; only read for local files.
     pub size: Option<(u32, u32)>,
 }
+
+/// Rotation applied to the video before any overlay.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Rotation {
+    #[default]
+    None,
+    /// 90 degrees clockwise
+    Clockwise90,
+    /// 90 degrees counter-clockwise
+    CounterClockwise90,
+    /// 180 degrees
+    HalfTurn,
+}
+
+impl Rotation {
+    pub const ALL: [Rotation; 4] = [
+        Rotation::None,
+        Rotation::Clockwise90,
+        Rotation::CounterClockwise90,
+        Rotation::HalfTurn,
+    ];
+
+    /// ffmpeg `transpose` value: 1 = 90 clockwise, 2 = 90 counter-clockwise. Two passes = 180.
+    pub fn transpose(self) -> Option<&'static str> {
+        match self {
+            Rotation::None => None,
+            Rotation::Clockwise90 => Some("1"),
+            Rotation::CounterClockwise90 => Some("2"),
+            Rotation::HalfTurn => Some("2,2"),
+        }
+    }
+
+    /// Size after rotation, in (width, height).
+    pub fn rotated_size(self, size: (u32, u32)) -> (u32, u32) {
+        match self {
+            Rotation::None | Rotation::HalfTurn => size,
+            Rotation::Clockwise90 | Rotation::CounterClockwise90 => (size.1, size.0),
+        }
+    }
+}
+
 /// ffmpeg input arguments: headers and a fast seek to the start time.
 pub fn input_args(stream: &Stream, start: f64) -> Vec<String> {
     let mut args = Vec::new();
@@ -148,23 +189,52 @@ pub fn input_args(stream: &Stream, start: f64) -> Vec<String> {
     args
 }
 
-/// `exact = false`: without re-encoding (fast, starts at the nearest keyframe).
+/// Builds the ffmpeg arguments for one clip.
+///
+/// Inputs are built dynamically: the main video is input 0, the watermark rawvideo (if any) is
+/// input 1, and the intro frame image (if any) is the last input. A filter chain rotates the
+/// picture, overlays the watermark, and overlays the intro frame for its duration at the start.
+#[allow(clippy::too_many_arguments)]
 pub fn clip_args(
     stream: &Stream,
     start: f64,
     end: f64,
     exact: bool,
+    rotation: Rotation,
     watermark: Option<&Overlay>,
+    intro_frame: Option<&Path>,
+    intro_duration: f64,
     out: &Path,
 ) -> Vec<String> {
-    // The watermark is drawn onto the picture, so a copy without re-encoding is not possible.
-    let exact = exact || watermark.is_some();
+    // Anything that touches the picture requires re-encoding.
+    let exact = exact || rotation != Rotation::None || watermark.is_some() || intro_frame.is_some();
     let mut args: Vec<String> = ["-hide_banner", "-loglevel", "error", "-nostdin", "-y"]
         .map(String::from)
         .to_vec();
+    // The audio stream is carried through regardless of any picture filter.
+    args.extend(["-map", "0:a:0?"].map(String::from).to_vec());
     args.extend(input_args(stream, start));
+    // Extra inputs: watermark rawvideo, then the intro frame image looped for its duration.
+    let mut input_index = 1;
     if let Some(overlay) = watermark {
-        args.extend(overlay.args());
+        args.extend(overlay_input_args(overlay.size()));
+        input_index += 1;
+    }
+    if let Some(intro) = intro_frame {
+        args.extend(["-loop".to_string(), "1".to_string(), "-t".to_string()]);
+        args.push(format!("{intro_duration:.3}"));
+        args.extend(["-i".to_string(), intro.to_string_lossy().into_owned()]);
+    }
+    let filter = build_filter(
+        rotation,
+        watermark,
+        intro_frame.is_some(),
+        input_index,
+        intro_duration,
+    );
+    if !filter.is_empty() {
+        args.extend(["-filter_complex".into(), filter]);
+        args.extend(["-map", "[v]"].map(String::from).to_vec());
     }
     args.extend(["-t".into(), format!("{:.3}", end - start)]);
     let codec: &[&str] = if exact {
@@ -189,6 +259,59 @@ pub fn clip_args(
     );
     args.push(out.to_string_lossy().into_owned());
     args
+}
+
+/// The watermark rawvideo input (RGBA), matching Overlay::args but without the filter.
+fn overlay_input_args(size: (u32, u32)) -> Vec<String> {
+    let (width, height) = size;
+    [
+        "-f",
+        "rawvideo",
+        "-pixel_format",
+        "rgba",
+        "-video_size",
+        &format!("{width}x{height}"),
+    ]
+    .map(String::from)
+    .to_vec()
+}
+
+/// The filter chain: rotation, then watermark overlay, then intro-frame overlay at the start.
+/// Returns empty when nothing touches the picture.
+fn build_filter(
+    rotation: Rotation,
+    watermark: Option<&Overlay>,
+    has_intro: bool,
+    intro_index: usize,
+    intro_duration: f64,
+) -> String {
+    // Nothing touches the picture: no filter chain needed (stream copy is possible).
+    if rotation == Rotation::None && watermark.is_none() && !has_intro {
+        return String::new();
+    }
+    let mut filter = String::new();
+    let mut label = "0:v:0";
+    if let Some(transpose) = rotation.transpose() {
+        filter.push_str(&format!("[{label}]transpose={transpose}[v_rot];"));
+        label = "v_rot";
+    }
+    if let Some(overlay) = watermark {
+        filter.push_str(&format!(
+            "[{label}][1:v]overlay={}:{}[v_wm];",
+            overlay.x, overlay.y
+        ));
+        label = "v_wm";
+    }
+    if has_intro {
+        // Scale the intro image to the main video size, then show it only for its duration.
+        filter.push_str(&format!("[{intro_index}:v]scale=main_w:main_h[intro];"));
+        filter.push_str(&format!(
+            "[{label}][intro]overlay=enable='between(t,0,{intro_duration:.3})'[v];",
+        ));
+        label = "v";
+    }
+    filter.push_str(&format!("[{label}]format=yuv420p[v]"));
+    filter
 }
 
 /// An `out_time_us=...` line from `-progress` -> percent from 0 to 1
@@ -239,7 +362,17 @@ mod tests {
             url: "https://x/a.m3u8".into(),
             headers: vec![],
         };
-        let args = clip_args(&stream, 10.0, 25.0, false, None, Path::new("o.part"));
+        let args = clip_args(
+            &stream,
+            10.0,
+            25.0,
+            false,
+            Rotation::None,
+            None,
+            None,
+            0.0,
+            Path::new("o.part"),
+        );
         let line = args.join(" ");
         assert!(line.contains("-ss 10.000 -i https://x/a.m3u8 -t 15.000 -c copy"));
         assert_eq!(parse_progress("out_time_us=7500000", 15.0), Some(0.5));

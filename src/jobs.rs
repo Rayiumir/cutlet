@@ -3,8 +3,8 @@
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use crate::logic::{self, Stream, Video};
 use crate::watermark::Overlay;
@@ -12,8 +12,34 @@ use crate::watermark::Overlay;
 pub const PREVIEW_W: u32 = 960;
 pub const PREVIEW_H: u32 = 540;
 
+static FFMPEG_PATH: OnceLock<Option<PathBuf>> = OnceLock::new();
+static FFPROBE_PATH: OnceLock<Option<PathBuf>> = OnceLock::new();
+static FFPLAY_PATH: OnceLock<Option<PathBuf>> = OnceLock::new();
+
+/// The ffmpeg/ffprobe/ffplay command: an offline install override, then `PATH`,
+/// then the default name.
 pub(crate) fn tool(env: &str, default: &str) -> String {
-    std::env::var(env).unwrap_or_else(|_| default.into())
+    let override_path: Option<String> = match env {
+        "FFMPEG" => FFMPEG_PATH.get().and_then(Option::as_ref),
+        "FFPROBE" => FFPROBE_PATH.get().and_then(Option::as_ref),
+        "FFPLAY" => FFPLAY_PATH.get().and_then(Option::as_ref),
+        _ => None,
+    }
+    .map(|p| p.to_string_lossy().into_owned());
+    override_path
+        .or_else(|| std::env::var(env).ok())
+        .unwrap_or_else(|| default.into())
+}
+
+/// Override the tool located at `path` (used by the offline FFmpeg installer).
+pub(crate) fn set_tool_override(env: &str, path: PathBuf) {
+    let slot = match env {
+        "FFMPEG" => &FFMPEG_PATH,
+        "FFPROBE" => &FFPROBE_PATH,
+        "FFPLAY" => &FFPLAY_PATH,
+        _ => return,
+    };
+    let _ = slot.set(Some(path));
 }
 
 pub(crate) fn spawn_error(name: &str, e: std::io::Error) -> String {
@@ -33,11 +59,19 @@ pub(crate) fn last_line(bytes: &[u8]) -> String {
         .to_owned()
 }
 
-/// An RGBA frame at time `at`.
-pub fn frame(stream: &Stream, at: f64) -> Result<Vec<u8>, String> {
+/// An RGBA frame at time `at`, with `rotation` applied before scaling.
+pub fn frame(
+    stream: &Stream,
+    at: f64,
+    rotation: crate::logic::Rotation,
+) -> Result<Vec<u8>, String> {
     let bin = tool("FFMPEG", "ffmpeg");
+    let transpose = rotation
+        .transpose()
+        .map(|t| format!("transpose={t},"))
+        .unwrap_or_default();
     let scale = format!(
-        "scale={PREVIEW_W}:{PREVIEW_H}:force_original_aspect_ratio=decrease,\
+        "{transpose}scale={PREVIEW_W}:{PREVIEW_H}:force_original_aspect_ratio=decrease,\
          pad={PREVIEW_W}:{PREVIEW_H}:(ow-iw)/2:(oh-ih)/2"
     );
     let mut cmd = Command::new(&bin);
@@ -137,9 +171,13 @@ pub struct ClipRequest {
     pub start: f64,
     pub end: f64,
     pub exact: bool,
+    pub rotation: crate::logic::Rotation,
     pub dir: PathBuf,
     pub name: String,
     pub watermark: Option<Overlay>,
+    /// Optional image shown as an intro frame at the start of the clip.
+    pub intro_frame: Option<PathBuf>,
+    pub intro_duration: f64,
 }
 
 /// Builds the clip into a temporary `.part` file and gives it its final name only on success.
@@ -179,7 +217,10 @@ fn run_ffmpeg(
             req.start,
             req.end,
             req.exact,
+            req.rotation,
             req.watermark.as_ref(),
+            req.intro_frame.as_deref(),
+            req.intro_duration,
             out,
         ))
         .stdin(Stdio::null())
@@ -258,16 +299,19 @@ mod tests {
             url: playlist.to_string_lossy().into_owned(),
             headers: vec![],
         };
-        assert!(frame(&stream, 5.0).is_ok());
+        assert!(frame(&stream, 5.0, crate::logic::Rotation::None).is_ok());
         for exact in [false, true] {
             let req = ClipRequest {
                 stream: stream.clone(),
                 start: 4.0,
                 end: 10.0,
                 exact,
+                rotation: crate::logic::Rotation::None,
                 dir: dir.clone(),
                 name: "کلیپ تست".into(),
                 watermark: None,
+                intro_frame: None,
+                intro_duration: 0.0,
             };
             let mut last = 0.0;
             let out = export(&req, &Arc::default(), |p| last = p).unwrap();
@@ -339,9 +383,12 @@ mod tests {
                     start: 1.0,
                     end: 3.0,
                     exact: false,
+                    rotation: crate::logic::Rotation::None,
                     dir: dir.join("out"),
                     name: format!("{name}-{kind}"),
                     watermark: overlay,
+                    intro_frame: None,
+                    intro_duration: 0.0,
                 };
                 export(&request, &Arc::default(), |_| {}).unwrap();
             }

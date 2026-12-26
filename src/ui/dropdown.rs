@@ -5,6 +5,8 @@ use rune::{Align, Direction, El, Side, col, el, icon, row, text};
 
 use crate::i18n::Lang;
 use crate::icons;
+use crate::logic::Rotation;
+use crate::settings::Appearance;
 use crate::watermark::{Kind, OPACITIES, Position, Size};
 
 use super::State;
@@ -17,6 +19,9 @@ pub enum Menu {
     WatermarkPosition,
     WatermarkSize,
     WatermarkOpacity,
+    WatermarkInterval,
+    Rotation,
+    Appearance,
 }
 
 impl Menu {
@@ -27,6 +32,9 @@ impl Menu {
             Menu::WatermarkPosition => "menu-wm-position",
             Menu::WatermarkSize => "menu-wm-size",
             Menu::WatermarkOpacity => "menu-wm-opacity",
+            Menu::WatermarkInterval => "menu-wm-interval",
+            Menu::Rotation => "menu-rotation",
+            Menu::Appearance => "menu-appearance",
         }
     }
 
@@ -60,6 +68,25 @@ impl Menu {
                 tr!("watermark.large"),
             ]),
             Menu::WatermarkOpacity => OPACITIES.iter().map(|o| format!("{o}%")).collect(),
+            Menu::WatermarkInterval => owned(&[
+                tr!("watermark.interval_off"),
+                tr!("watermark.interval_5_seconds"),
+                tr!("watermark.interval_10_seconds"),
+                tr!("watermark.interval_15_seconds"),
+                tr!("watermark.interval_30_seconds"),
+                tr!("watermark.interval_60_seconds"),
+            ]),
+            Menu::Rotation => owned(&[
+                tr!("rotation.none"),
+                tr!("rotation.clockwise_90"),
+                tr!("rotation.counter_clockwise_90"),
+                tr!("rotation.half_turn"),
+            ]),
+            Menu::Appearance => owned(&[
+                tr!("settings_tab.appearance_system"),
+                tr!("settings_tab.appearance_light"),
+                tr!("settings_tab.appearance_dark"),
+            ]),
         }
     }
 
@@ -75,7 +102,22 @@ impl Menu {
                     .unwrap_or(Position::PRESETS.len()),
             ),
             Menu::WatermarkSize => Size::ALL.iter().position(|v| *v == mark.size),
-            Menu::WatermarkOpacity => OPACITIES.iter().position(|o| *o == mark.opacity),
+            Menu::WatermarkOpacity => Some(
+                OPACITIES
+                    .iter()
+                    .position(|o| *o == mark.opacity)
+                    .unwrap_or(0),
+            ),
+            Menu::WatermarkInterval => {
+                let interval = mark.interval;
+                [0.0, 5.0, 10.0, 15.0, 30.0, 60.0]
+                    .iter()
+                    .position(|v| (*v - interval).abs() < f64::EPSILON)
+            }
+            Menu::Rotation => Rotation::ALL.iter().position(|r| *r == s.editor.rotation()),
+            Menu::Appearance => Appearance::ALL
+                .iter()
+                .position(|a| *a == s.settings.appearance),
         };
         found.unwrap_or(0)
     }
@@ -84,6 +126,7 @@ impl Menu {
         s.menu = None;
         let custom = s.custom_position();
         let mark = &mut s.settings.watermark;
+        let mut save_watermark = true;
         match self {
             Menu::Language => {
                 if let Some(language) = Lang::all().nth(index) {
@@ -97,8 +140,27 @@ impl Menu {
             }
             Menu::WatermarkSize => mark.size = Size::ALL[index],
             Menu::WatermarkOpacity => mark.opacity = OPACITIES[index],
+            Menu::WatermarkInterval => {
+                mark.interval = [0.0, 5.0, 10.0, 15.0, 30.0, 60.0][index];
+            }
+            Menu::Rotation => {
+                s.editor.set_rotation(Rotation::ALL[index]);
+                save_watermark = false;
+            }
+            Menu::Appearance => {
+                s.settings.appearance = Appearance::ALL[index];
+                match Appearance::ALL[index] {
+                    Appearance::Light => s.settings.dark_mode = false,
+                    Appearance::Dark => s.settings.dark_mode = true,
+                    Appearance::System => {}
+                }
+                s.save_settings();
+                save_watermark = false;
+            }
         }
-        s.watermark_changed();
+        if save_watermark {
+            s.watermark_changed();
+        }
     }
 }
 

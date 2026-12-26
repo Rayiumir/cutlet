@@ -41,9 +41,8 @@ fn update_dir() -> PathBuf {
 }
 
 impl State {
-    /// Shows a card for a few seconds; a saved file stays longer so it can be opened.
-    pub fn notify(&mut self, title: impl Into<String>, file: Option<PathBuf>) {
-        let seconds = if file.is_some() { 15 } else { 4 };
+    /// Shows a card for `seconds`; a saved file stays longer so it can be opened.
+    pub fn notify(&mut self, title: impl Into<String>, file: Option<PathBuf>, seconds: u64) {
         self.toast = Some(Toast {
             title: title.into(),
             file,

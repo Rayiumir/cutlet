@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
 use rune::tok::{self, radius, type_};
 use rune::{
@@ -12,7 +13,7 @@ use rune::{
 
 use crate::icons;
 use crate::jobs;
-use crate::logic::{Video, fmt_time, is_video_file, parse_time};
+use crate::logic::{Rotation, Video, fmt_time, is_video_file, parse_time};
 use crate::playback;
 use crate::settings::cache_dir;
 use crate::watermark::{IMAGE_EXTENSIONS, Kind, Position, Watermark, is_image_file};
@@ -33,6 +34,16 @@ pub struct Editor {
     /// The watermark fields; its other options are in Settings.
     logo: TextEdit,
     caption: TextEdit,
+    /// Rotation applied to the clip.
+    rotation: Rotation,
+    /// The intro (start) frame image and its duration.
+    intro_frame: TextEdit,
+    intro_duration: TextEdit,
+    /// The intro frame image shown on the player.
+    intro_sprite: Option<SpriteView>,
+    intro_sprite_id: u64,
+    /// The watermark's position-change interval in seconds (0 = fixed position).
+    watermark_interval: TextEdit,
     /// The watermark image that is shown and dragged on the player.
     sprite: Option<SpriteView>,
     sprite_id: u64,
@@ -57,8 +68,8 @@ pub struct Editor {
     /// End of the range playback; `None` means until the end of the video.
     play_until: Option<f64>,
     resume_after_drag: bool,
-    /// `Some` while a clip is being made.
-    export: Option<(f32, Arc<AtomicBool>)>,
+    /// `Some` while a clip is being made: (progress, cancel flag, export start time).
+    export: Option<(f32, Arc<AtomicBool>, Instant)>,
 }
 
 struct SpriteView {
@@ -89,6 +100,14 @@ impl Editor {
 
     pub fn is_exporting(&self) -> bool {
         self.export.is_some()
+    }
+
+    pub fn rotation(&self) -> Rotation {
+        self.rotation
+    }
+
+    pub fn set_rotation(&mut self, rotation: Rotation) {
+        self.rotation = rotation;
     }
 }
 
@@ -144,6 +163,21 @@ impl State {
         .filter("Image", IMAGE_EXTENSIONS);
         tx.open_file(options, |s: &mut State, result, _| match result {
             Ok(Some(path)) => s.set_logo(&path),
+            Ok(None) => {}
+            Err(e) => s.fail(trf!("editor.could_not_open_the_file", e = e)),
+        });
+    }
+
+    fn browse_intro(&mut self, tx: &mut Tx) {
+        let options = FileDialogOptions {
+            title: tr!("editor.choose_intro_frame").into(),
+            ..Default::default()
+        }
+        .filter("Image", IMAGE_EXTENSIONS);
+        tx.open_file(options, |s: &mut State, result, _| match result {
+            Ok(Some(path)) => {
+                s.editor.intro_frame = TextEdit::new(&*path.to_string_lossy());
+            }
             Ok(None) => {}
             Err(e) => s.fail(trf!("editor.could_not_open_the_file", e = e)),
         });
@@ -290,6 +324,12 @@ impl State {
         e.start = TextEdit::new("");
         e.end = TextEdit::new("");
         e.name = TextEdit::new("");
+        e.rotation = Rotation::None;
+        e.intro_frame = TextEdit::new("");
+        e.intro_duration = TextEdit::new("");
+        e.intro_sprite = None;
+        e.intro_sprite_id += 1;
+        e.watermark_interval = TextEdit::new("");
         self.status = Status::Idle;
         self.refresh_library();
     }
@@ -360,8 +400,9 @@ impl State {
         );
         let pixels = self.editor.preview.clone();
         self.editor.frame_busy = true;
+        let rotation = self.editor.rotation;
         std::thread::spawn(move || {
-            let result = jobs::frame(&stream, at);
+            let result = jobs::frame(&stream, at, rotation);
             handle.update(move |s, _| {
                 s.editor.frame_busy = false;
                 if s.editor.playing.is_some() {
@@ -509,23 +550,45 @@ impl State {
         if mark.kind != Kind::None && size.is_none() {
             return self.fail(tr!("watermark.no_size"));
         }
+        let intro_path = if self.editor.intro_frame.text.trim().is_empty() {
+            None
+        } else {
+            Some(PathBuf::from(self.editor.intro_frame.text.trim()))
+        };
+        if let Some(path) = &intro_path {
+            if !path.is_file() {
+                return self.fail(tr!("editor.intro_frame_not_found"));
+            }
+            if size.is_none() {
+                return self.fail(tr!("watermark.no_size"));
+            }
+        }
+        let intro_duration = parse_time(&self.editor.intro_duration.text)
+            .unwrap_or(0.0)
+            .max(0.0);
+        if intro_duration == 0.0 && intro_path.is_some() {
+            return self.fail(tr!("editor.intro_duration_required"));
+        }
         let mut request = jobs::ClipRequest {
             stream: video.best.clone(),
             start,
             end,
             exact: self.settings.exact,
+            rotation: self.editor.rotation,
             dir: self.settings.clip_dir.clone(),
             name,
             watermark: None,
+            intro_frame: intro_path,
+            intro_duration,
         };
         let cancel = Arc::new(AtomicBool::new(false));
-        self.editor.export = Some((0.0, cancel.clone()));
+        self.editor.export = Some((0.0, cancel.clone(), Instant::now()));
         self.status = Status::Busy(tr!("editor.creating_clip").into());
         std::thread::spawn(move || {
             let progress = handle.clone();
             let mut shown = 0.0;
             let overlay = match size {
-                Some(size) => mark.overlay(size, &cache_dir()),
+                Some(size) => mark.overlay(request.rotation.rotated_size(size), &cache_dir()),
                 None => Ok(None),
             };
             let result = overlay.and_then(|overlay| {
@@ -546,7 +609,7 @@ impl State {
                 match result {
                     Ok(path) => {
                         s.status = Status::Idle;
-                        s.notify(tr!("editor.clip_saved"), Some(path));
+                        s.notify(tr!("editor.clip_saved"), Some(path), 4);
                     }
                     Err(e) => s.fail(e),
                 }
@@ -787,6 +850,42 @@ fn clip_section(s: &State) -> El {
             field(&e.name, "name", "", |s| &mut s.editor.name, dark_mode).dir(Direction::Auto),
             dark_mode,
         ))
+        .child(labelled(
+            tr!("rotation.rotation"),
+            dropdown::trigger(s, Menu::Rotation),
+            dark_mode,
+        ))
+        .child(labelled(
+            tr!("editor.intro_frame"),
+            time_row(
+                ltr_field(
+                    &e.intro_frame,
+                    "intro-frame",
+                    "/path/intro.png",
+                    |s| &mut s.editor.intro_frame,
+                    dark_mode,
+                ),
+                icon_button(
+                    "browse-intro",
+                    tr!("editor.choose_intro_frame"),
+                    &icons::FOLDER,
+                    dark_mode,
+                )
+                .on_press_tx(State::browse_intro),
+            ),
+            dark_mode,
+        ))
+        .child(labelled(
+            tr!("editor.intro_duration"),
+            ltr_field(
+                &e.intro_duration,
+                "intro-duration",
+                "00:00:00",
+                |s| &mut s.editor.intro_duration,
+                dark_mode,
+            ),
+            dark_mode,
+        ))
 }
 
 fn watermark_section(s: &State) -> El {
@@ -862,6 +961,7 @@ fn watermark_section(s: &State) -> El {
         .child(choice(tr!("watermark.position"), Menu::WatermarkPosition))
         .child(choice(tr!("watermark.size"), Menu::WatermarkSize))
         .child(choice(tr!("watermark.opacity"), Menu::WatermarkOpacity))
+        .child(choice(tr!("watermark.interval"), Menu::WatermarkInterval))
         .child(
             text(tr!("watermark.note"))
                 .font(type_::LABEL)
@@ -906,7 +1006,7 @@ fn panel(s: &State) -> El {
         Some(_) => button("cancel", tr!("editor.cancel"), &icons::CANCEL, dark_mode)
             .w_full()
             .on_press(|s: &mut State| {
-                if let Some((_, cancel)) = &s.editor.export {
+                if let Some((_, cancel, _)) = &s.editor.export {
                     cancel.store(true, Ordering::Relaxed);
                 }
             }),
@@ -936,7 +1036,31 @@ fn panel(s: &State) -> El {
             Section::Watermark => watermark_section(s),
         })
         .child(action);
-    if let Some((progress, _)) = &e.export {
+    if let Some((progress, _, started)) = &e.export {
+        let elapsed = started.elapsed().as_secs_f64();
+        let percent = progress * 100.0;
+        let remaining = if *progress > 0.001 && elapsed > 0.0 {
+            let rate = *progress as f64 / elapsed;
+            let secs = (1.0 - *progress as f64) / rate.max(0.001);
+            Some(fmt_time(secs.max(0.0)))
+        } else {
+            None
+        };
+        let progress_text = match remaining {
+            Some(remaining) => trf!(
+                "editor.export_progress",
+                percent = percent as u32,
+                remaining = remaining
+            ),
+            None => trf!("editor.export_progress_start", percent = percent as u32),
+        };
+        panel = panel.child(
+            text(progress_text)
+                .font(type_::LABEL)
+                .color(t.text_secondary)
+                .w_full()
+                .truncate(),
+        );
         panel = panel.child(progress_bar(*progress, PANEL_W - 32.0, dark_mode));
     }
     // Side by side, so the panel is visible without scrolling even in the smallest window.

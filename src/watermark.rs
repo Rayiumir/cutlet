@@ -139,7 +139,7 @@ impl Size {
 
 pub const OPACITIES: [u8; 4] = [100, 75, 50, 25];
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Watermark {
     pub kind: Kind,
     pub image: String,
@@ -148,6 +148,8 @@ pub struct Watermark {
     pub size: Size,
     /// Percent
     pub opacity: u8,
+    /// Seconds between position changes; 0 means the watermark stays in one place.
+    pub interval: f64,
 }
 
 impl Default for Watermark {
@@ -159,6 +161,7 @@ impl Default for Watermark {
             position: Position::default(),
             size: Size::default(),
             opacity: 75,
+            interval: 0.0,
         }
     }
 }
@@ -172,29 +175,23 @@ pub struct Sprite {
 }
 
 /// The watermark ready for ffmpeg output: the second input and its position.
+///
+/// `x`/`y` are ffmpeg overlay expressions: plain numbers for a fixed position, or a
+/// time-varying expression when the position changes every `interval` seconds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Overlay {
     file: PathBuf,
     size: (u32, u32),
-    at: (i32, i32),
+    /// The overlay's horizontal position expression.
+    pub x: String,
+    /// The overlay's vertical position expression.
+    pub y: String,
 }
 
 impl Overlay {
-    /// Arguments; they must come after the main input.
-    pub fn args(&self) -> Vec<String> {
-        let (width, height) = self.size;
-        let (x, y) = self.at;
-        let mut args: Vec<String> = ["-f", "rawvideo", "-pixel_format", "rgba", "-video_size"]
-            .map(String::from)
-            .to_vec();
-        args.push(format!("{width}x{height}"));
-        args.extend(["-i".into(), self.file.to_string_lossy().into_owned()]);
-        args.extend([
-            "-filter_complex".into(),
-            format!("[0:v:0][1:v]overlay={x}:{y},format=yuv420p[v]"),
-        ]);
-        args.extend(["-map", "[v]", "-map", "0:a:0?"].map(String::from));
-        args
+    /// The overlay's image size, in pixels.
+    pub fn size(&self) -> (u32, u32) {
+        self.size
     }
 }
 
@@ -295,11 +292,45 @@ impl Watermark {
             .and_then(|()| std::fs::write(&file, &sprite.rgba))
             .map_err(|e| trf!("watermark.prepare_failed", e = e))?;
         let size = (sprite.width, sprite.height);
-        Ok(Some(Overlay {
-            file,
-            size,
-            at: self.position.place(video, size),
-        }))
+        let (x, y) = if self.interval > 0.0 {
+            self.interval_coordinates(video, size)
+        } else {
+            let at = self.position.place(video, size);
+            (at.0.to_string(), at.1.to_string())
+        };
+        Ok(Some(Overlay { file, size, x, y }))
+    }
+
+    /// ffmpeg overlay x/y expressions that cycle through the preset positions every
+    /// `interval` seconds.
+    fn interval_coordinates(&self, video: (u32, u32), item: (u32, u32)) -> (String, String) {
+        let margin = (video.0.min(video.1) as f32 * 0.03).round() as i32;
+        let free = (
+            video.0 as i32 - item.0 as i32,
+            video.1 as i32 - item.1 as i32,
+        );
+        let free = (free.0.max(0), free.1.max(0));
+        let middle = (free.0 / 2, free.1 / 2);
+        let presets = [
+            (margin, margin),
+            (free.0 - margin, margin),
+            (margin, free.1 - margin),
+            (free.0 - margin, free.1 - margin),
+            middle,
+        ];
+        let step = format!("floor(t/{})", self.interval);
+        let index = format!("mod({step},5)");
+        let mut x = String::new();
+        let mut y = String::new();
+        for (i, (px, py)) in presets.iter().enumerate() {
+            if i > 0 {
+                x.push('+');
+                y.push('+');
+            }
+            x.push_str(&format!("(eq({index},{i}))*{px}"));
+            y.push_str(&format!("(eq({index},{i}))*{py}"));
+        }
+        (x, y)
     }
 
     pub fn to_json(&self) -> Value {
@@ -312,6 +343,7 @@ impl Watermark {
             "y": match self.position { Position::Custom { y, .. } => y, _ => 0 },
             "size": self.size.id(),
             "opacity": self.opacity,
+            "interval": self.interval,
         })
     }
 
@@ -352,6 +384,9 @@ impl Watermark {
         mark.text = string("text").unwrap_or_default().to_owned();
         if let Some(opacity) = value.get("opacity").and_then(Value::as_u64) {
             mark.opacity = opacity.clamp(1, 100) as u8;
+        }
+        if let Some(interval) = value.get("interval").and_then(Value::as_f64) {
+            mark.interval = interval.max(0.0);
         }
         mark
     }

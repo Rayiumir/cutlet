@@ -31,6 +31,8 @@ pub enum Install {
     Deb,
     /// The portable Windows executable
     Exe,
+    /// The macOS disk image
+    Dmg,
     /// Built from source or copied by hand: the user updates it
     Manual,
 }
@@ -39,6 +41,8 @@ pub fn install_kind() -> Install {
     let exe = std::env::current_exe().unwrap_or_default();
     if cfg!(all(windows, target_arch = "x86_64")) {
         Install::Exe
+    } else if cfg!(target_os = "macos") {
+        Install::Dmg
     } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) && exe.starts_with("/usr/bin")
     {
         Install::Deb
@@ -65,6 +69,7 @@ fn parse_release(json: &str, current: &str, install: Install) -> Option<Release>
     let suffix = match install {
         Install::Deb => "_amd64.deb",
         Install::Exe => "windows-x86_64.exe",
+        Install::Dmg => "macos-universal.dmg",
         // Any file will do: the user is only sent to the releases page.
         Install::Manual => "",
     };
@@ -194,6 +199,7 @@ pub fn install(file: &Path, kind: Install) -> Result<PathBuf, String> {
     match kind {
         Install::Deb => install_deb(file)?,
         Install::Exe => replace_exe(file, &exe)?,
+        Install::Dmg => return install_dmg(file),
         Install::Manual => return Err(tr!("update.install_by_hand").into()),
     }
     Ok(exe)
@@ -215,6 +221,56 @@ fn install_deb(file: &Path) -> Result<(), String> {
             e = crate::jobs::last_line(&out.stderr)
         )),
     }
+}
+
+/// Mounts the DMG, copies `Cutlet.app` into /Applications, then detaches it.
+#[cfg(target_os = "macos")]
+fn install_dmg(file: &Path) -> Result<PathBuf, String> {
+    let attach = Command::new("hdiutil")
+        .args(["attach", "-nobrowse", "-noautoopen", "-plist", file])
+        .output()
+        .map_err(|e| trf!("update.could_not_install", e = e))?;
+    if !attach.status.success() {
+        return Err(trf!(
+            "update.could_not_install",
+            e = crate::jobs::last_line(&attach.stderr)
+        ));
+    }
+    // Find where the image was mounted from the plist output.
+    let mount = "/Volumes/Cutlet";
+    let app = Path::new(mount).join("Cutlet.app");
+    if !app.is_dir() {
+        let _ = Command::new("hdiutil").args(["detach", mount]).status();
+        return Err(tr!("update.dmg_missing_app"));
+    }
+    let dest = Path::new("/Applications").join("Cutlet.app");
+    let _ = std::fs::remove_dir_all(&dest);
+    // Copy recursively.
+    copy_dir(&app, &dest).map_err(|e| trf!("update.could_not_install", e = e))?;
+    let _ = Command::new("hdiutil").args(["detach", mount]).status();
+    Ok(dest.to_path_buf())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn install_dmg(_file: &Path) -> Result<PathBuf, String> {
+    Err(tr!("update.install_by_hand").into())
+}
+
+/// Recursively copy a directory.
+#[allow(dead_code)]
+fn copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        if from.is_dir() {
+            copy_dir(&from, &to)?;
+        } else {
+            std::fs::copy(&from, &to)?;
+        }
+    }
+    Ok(())
 }
 
 /// Windows allows renaming a running program but not overwriting it.

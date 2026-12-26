@@ -8,25 +8,66 @@ use crate::i18n::Lang;
 use crate::logic;
 use crate::watermark::Watermark;
 
+/// How the light/dark appearance is chosen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Appearance {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl Appearance {
+    pub const ALL: [Appearance; 3] = [Appearance::System, Appearance::Light, Appearance::Dark];
+
+    fn id(self) -> &'static str {
+        match self {
+            Appearance::System => "system",
+            Appearance::Light => "light",
+            Appearance::Dark => "dark",
+        }
+    }
+
+    fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|a| a.id() == id)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub download_dir: PathBuf,
     pub clip_dir: PathBuf,
     /// Exact cut (re-encoding) instead of a fast cut
     pub exact: bool,
-    /// Whether the interface uses the dark appearance
+    /// The requested appearance: light, dark, or follow the system.
+    pub appearance: Appearance,
+    /// Whether the interface uses the dark appearance (resolved from `appearance` and the system).
     pub dark_mode: bool,
     /// Interface language; defaults to English
     pub language: Lang,
     pub watermark: Watermark,
     /// No update pop-up before this time (seconds since 1970).
     pub remind_after: u64,
+    /// Whether the "FFmpeg is installed" notice has already been shown.
+    pub ffmpeg_notice_shown: bool,
 }
 
 pub fn now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
+}
+
+/// Whether ffmpeg and ffprobe are available on `PATH`.
+pub fn ffmpeg_installed() -> bool {
+    let ok = |bin: &str| {
+        std::process::Command::new(bin)
+            .arg("-version")
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+    };
+    ok("ffmpeg") && ok("ffprobe")
 }
 
 fn home() -> PathBuf {
@@ -59,10 +100,12 @@ impl Default for Settings {
             clip_dir: download_dir.join("Clips"),
             download_dir,
             exact: false,
+            appearance: Appearance::default(),
             dark_mode: false,
             language: Lang::default(),
             watermark: Watermark::default(),
             remind_after: 0,
+            ffmpeg_notice_shown: false,
         }
     }
 }
@@ -103,6 +146,9 @@ impl Settings {
         if let Some(dark_mode) = value.get("dark_mode").and_then(Value::as_bool) {
             settings.dark_mode = dark_mode;
         }
+        if let Some(appearance) = string("appearance").and_then(Appearance::from_id) {
+            settings.appearance = appearance;
+        }
         if let Some(language) = string("language").and_then(Lang::from_tag) {
             settings.language = language;
         }
@@ -111,6 +157,9 @@ impl Settings {
         }
         if let Some(time) = value.get("remind_after").and_then(Value::as_u64) {
             settings.remind_after = time;
+        }
+        if let Some(shown) = value.get("ffmpeg_notice_shown").and_then(Value::as_bool) {
+            settings.ffmpeg_notice_shown = shown;
         }
         settings
     }
@@ -121,9 +170,11 @@ impl Settings {
             "clip_dir": self.clip_dir.to_string_lossy(),
             "exact": self.exact,
             "dark_mode": self.dark_mode,
+            "appearance": self.appearance.id(),
             "language": self.language.tag(),
             "watermark": self.watermark.to_json(),
             "remind_after": self.remind_after,
+            "ffmpeg_notice_shown": self.ffmpeg_notice_shown,
         })
         .to_string()
     }
@@ -147,6 +198,7 @@ mod tests {
             download_dir: "/d/دانلود".into(),
             clip_dir: "/d/c".into(),
             exact: true,
+            appearance: Appearance::default(),
             dark_mode: true,
             language: Lang::from_tag("fa").unwrap(),
             watermark: Watermark {
@@ -154,6 +206,7 @@ mod tests {
                 ..Default::default()
             },
             remind_after: 1_800_000_000,
+            ffmpeg_notice_shown: false,
         };
         assert_eq!(
             Settings::from_json(&saved.to_json(), Settings::default()),

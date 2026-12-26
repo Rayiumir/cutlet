@@ -11,7 +11,7 @@ use rune::{AppHandle, Cx, El, Key, KeyEvent, Tx, col, el, icon, row, text};
 
 use crate::i18n::{self, Lang};
 use crate::icons;
-use crate::settings::Settings;
+use crate::settings::{Appearance, Settings};
 
 use self::widgets::{error_color, tab_button};
 
@@ -71,6 +71,30 @@ impl State {
     pub fn started(&mut self) {
         self.refresh_library();
         self.check_for_update();
+        if self.settings.appearance == Appearance::System {
+            let handle = self.handle.clone();
+            let last = rune::Appearance {
+                dark: Some(self.settings.dark_mode),
+                reduced_motion: false,
+            };
+            std::thread::spawn(move || {
+                rune::last_appearance(Some(last), move |app| {
+                    let dark = app.dark.unwrap_or(false);
+                    if let Some(handle) = &handle {
+                        handle.update(move |s, _| {
+                            if s.settings.appearance == Appearance::System {
+                                s.settings.dark_mode = dark;
+                            }
+                        });
+                    }
+                });
+            });
+        }
+        if !self.settings.ffmpeg_notice_shown && crate::settings::ffmpeg_installed() {
+            self.notify(tr!("jobs.ffmpeg_installed"), None, 10);
+            self.settings.ffmpeg_notice_shown = true;
+            let _ = self.save_settings();
+        }
     }
 
     pub fn switch_tab(&mut self, tab: Tab) {
@@ -104,11 +128,16 @@ impl State {
 
 fn header(s: &State) -> El {
     let t = tok::theme(s.settings.dark_mode);
+    let mut logo = icon(&icons::LOGO, 32.0).color(t.text_secondary);
+    // macOS: shift the logo down so it clears the window's traffic-light buttons.
+    if cfg!(target_os = "macos") {
+        logo = logo.px(0.0).py(10.0);
+    }
     row()
         .w_full()
         .gap(10.0)
         .center_y()
-        .child(icon(&icons::LOGO, 32.0).color(t.text_secondary))
+        .child(logo)
         .child(tabs(s).grow(1.0))
 }
 

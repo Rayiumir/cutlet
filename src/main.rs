@@ -6,6 +6,7 @@
 #[macro_use]
 mod i18n;
 
+mod ffmpeg_install;
 mod icons;
 mod jobs;
 mod logic;

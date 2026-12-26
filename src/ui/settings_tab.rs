@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use rune::tok::{self, type_};
 use rune::{El, FileDialogOptions, ScrollSpec, TextEdit, Tx, col, row, text};
 
+use crate::ffmpeg_install;
 use crate::icons;
 use crate::settings::Settings;
 
@@ -40,9 +41,11 @@ impl Form {
             clip_dir: dir(&self.clip_dir)?,
             exact: self.exact,
             language: current.language,
+            appearance: current.appearance,
             dark_mode: current.dark_mode,
             watermark: current.watermark.clone(),
             remind_after: current.remind_after,
+            ffmpeg_notice_shown: current.ffmpeg_notice_shown,
         })
     }
 }
@@ -172,11 +175,6 @@ pub fn view(s: &State) -> El {
     } else {
         tr!("settings_tab.fast_cut_no_quality_loss")
     };
-    let dark_mode_label = if s.settings.dark_mode {
-        tr!("settings_tab.light_mode")
-    } else {
-        tr!("settings_tab.dark_mode")
-    };
 
     let grid = row()
         .w_full()
@@ -202,17 +200,7 @@ pub fn view(s: &State) -> El {
         .child(
             labelled(
                 tr!("settings_tab.appearance"),
-                button(
-                    "dark_mode",
-                    dark_mode_label,
-                    &icons::MOON,
-                    s.settings.dark_mode,
-                )
-                .w_full()
-                .on_press(|s: &mut State| {
-                    s.settings.dark_mode = !s.settings.dark_mode;
-                    s.save_settings();
-                }),
+                dropdown::trigger(s, Menu::Appearance),
                 s.settings.dark_mode,
             )
             .grow(1.0),
@@ -230,7 +218,7 @@ pub fn view(s: &State) -> El {
     .h(42.0)
     .on_press(|s: &mut State| {
         if s.apply_settings() {
-            s.notify(tr!("settings_tab.settings_saved"), None);
+            s.notify(tr!("settings_tab.settings_saved"), None, 4);
         }
     });
 
@@ -257,11 +245,40 @@ pub fn view(s: &State) -> El {
                             .gap(10.0)
                             .child(folders)
                             .child(grid)
+                            .child(ffmpeg_install(s))
                             .child(shortcuts),
                     ),
                 ),
         )
         .child(row().w_full().justify_center().child(save))
+}
+
+fn ffmpeg_install(s: &State) -> El {
+    let dark_mode = s.settings.dark_mode;
+    button(
+        "install-ffmpeg",
+        tr!("settings_tab.install_ffmpeg_offline"),
+        &icons::ADD,
+        dark_mode,
+    )
+    .w_full()
+    .h(34.0)
+    .on_press(move |s: &mut State| {
+        let handle = s.handle.clone();
+        std::thread::spawn(move || {
+            let result = ffmpeg_install::install_offline();
+            if let Some(handle) = &handle {
+                handle.update(move |s, _| match result {
+                    Ok(_) => {
+                        s.notify(tr!("settings_tab.ffmpeg_installed_offline"), None, 10);
+                    }
+                    Err(e) => {
+                        s.fail(trf!("settings_tab.ffmpeg_install_failed", e = e));
+                    }
+                });
+            }
+        });
+    })
 }
 
 pub fn demo(s: &mut State) {
