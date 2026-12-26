@@ -66,10 +66,6 @@ mkdir -p "$out" "$deps"
 out="$(cd "$out" && pwd)"
 fetch
 
-# Only our own static libraries: nothing from the build machine may slip into the binaries.
-export PKG_CONFIG_PATH="$deps/lib/pkgconfig"
-export PKG_CONFIG_LIBDIR="$deps/lib/pkgconfig"
-
 cross="${CROSS:-}"
 system="$(uname -s)"
 [ -z "$cross" ] || system=MINGW-cross
@@ -97,6 +93,14 @@ case "$system" in
     exit 1
     ;;
 esac
+
+# Only our own static libraries: nothing from the build machine may slip into the binaries.
+pkgconfig_dir="$deps/lib/pkgconfig"
+case "$system" in
+    MINGW* | MSYS*) pkgconfig_dir="$(cygpath -u "$pkgconfig_dir")" ;;
+esac
+export PKG_CONFIG_PATH="$pkgconfig_dir"
+export PKG_CONFIG_LIBDIR="$pkgconfig_dir"
 
 meson_cross=()
 cmake_cross=()
@@ -211,6 +215,12 @@ configure=(
 )
 
 echo "== ffmpeg"
+if ! pkg-config --static --exists freetype2; then
+  echo "pkg-config cannot find the FreeType library built by this script." >&2
+  pkg-config --debug --static --modversion freetype2 >&2 || true
+  find "$deps/lib/pkgconfig" -maxdepth 1 -type f -print >&2
+  exit 1
+fi
 rm -rf "$work/build/ffmpeg" && mkdir -p "$work/build/ffmpeg"
 (cd "$work/build/ffmpeg" &&
   "$src/ffmpeg/configure" --prefix="$work/install" "${configure[@]}" \
