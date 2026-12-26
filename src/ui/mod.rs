@@ -90,11 +90,6 @@ impl State {
                 });
             });
         }
-        if !self.settings.ffmpeg_notice_shown && crate::settings::ffmpeg_installed() {
-            self.notify(tr!("jobs.ffmpeg_installed"), None, 10);
-            self.settings.ffmpeg_notice_shown = true;
-            let _ = self.save_settings();
-        }
     }
 
     pub fn switch_tab(&mut self, tab: Tab) {

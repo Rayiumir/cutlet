@@ -12,13 +12,20 @@ ureq = { version = "3.5.2", features = ["platform-verifier"] }
 # The Linux package: the menu entry puts Cutlet under "Sound & Video".
 [package.metadata.deb]
 section = "video"
-depends = "$auto, ffmpeg"
+# FFmpeg ships in the package. SDL loads the sound libraries at run time, so $auto misses them.
+depends = "$auto, libasound2 | libasound2t64, libpulse0"
 recommends = "pkexec | policykit-1"
 assets = [
     ["target/release/cutlet", "usr/bin/", "755"],
     ["packaging/cutlet.desktop", "usr/share/applications/", "644"],
     ["logo/icon/cutlet-icon-dark.svg", "usr/share/icons/hicolor/scalable/apps/cutlet.svg", "644"],
     ["README.md", "usr/share/doc/cutlet/", "644"],
+    # Built by packaging/ffmpeg/build.sh packaging/ffmpeg/out
+    ["packaging/ffmpeg/out/ffmpeg", "usr/lib/cutlet/", "755"],
+    ["packaging/ffmpeg/out/ffprobe", "usr/lib/cutlet/", "755"],
+    ["packaging/ffmpeg/out/ffplay", "usr/lib/cutlet/", "755"],
+    ["packaging/ffmpeg/out/NOTICE.txt", "usr/share/doc/cutlet/ffmpeg/", "644"],
+    ["packaging/ffmpeg/out/licenses/*", "usr/share/doc/cutlet/ffmpeg/", "644"],
 ]
 
 # Cargo does not inherit patches from a git dependency (see Rune's README).

@@ -3,8 +3,8 @@
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
 
 use crate::logic::{self, Stream, Video};
 use crate::watermark::Overlay;
@@ -12,34 +12,39 @@ use crate::watermark::Overlay;
 pub const PREVIEW_W: u32 = 960;
 pub const PREVIEW_H: u32 = 540;
 
-static FFMPEG_PATH: OnceLock<Option<PathBuf>> = OnceLock::new();
-static FFPROBE_PATH: OnceLock<Option<PathBuf>> = OnceLock::new();
-static FFPLAY_PATH: OnceLock<Option<PathBuf>> = OnceLock::new();
-
-/// The ffmpeg/ffprobe/ffplay command: an offline install override, then `PATH`,
-/// then the default name.
-pub(crate) fn tool(env: &str, default: &str) -> String {
-    let override_path: Option<String> = match env {
-        "FFMPEG" => FFMPEG_PATH.get().and_then(Option::as_ref),
-        "FFPROBE" => FFPROBE_PATH.get().and_then(Option::as_ref),
-        "FFPLAY" => FFPLAY_PATH.get().and_then(Option::as_ref),
-        _ => None,
-    }
-    .map(|p| p.to_string_lossy().into_owned());
-    override_path
-        .or_else(|| std::env::var(env).ok())
-        .unwrap_or_else(|| default.into())
+/// The folder of the FFmpeg build that ships with the app, if this copy has one.
+pub fn bundled_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    let found = if cfg!(windows) {
+        // Installer: ffmpeg\ next to cutlet.exe
+        dir.join("ffmpeg")
+    } else if cfg!(target_os = "macos") {
+        // Cutlet.app/Contents/MacOS
+        dir.to_owned()
+    } else {
+        // .deb: /usr/bin/cutlet and /usr/lib/cutlet/
+        dir.parent()?.join("lib/cutlet")
+    };
+    found
+        .join(format!("ffmpeg{}", std::env::consts::EXE_SUFFIX))
+        .is_file()
+        .then_some(found)
 }
 
-/// Override the tool located at `path` (used by the offline FFmpeg installer).
-pub(crate) fn set_tool_override(env: &str, path: PathBuf) {
-    let slot = match env {
-        "FFMPEG" => &FFMPEG_PATH,
-        "FFPROBE" => &FFPROBE_PATH,
-        "FFPLAY" => &FFPLAY_PATH,
-        _ => return,
-    };
-    let _ = slot.set(Some(path));
+/// The ffmpeg/ffprobe/ffplay command: the environment variable if set, then the bundled
+/// program, then `PATH` (only for builds without a bundled FFmpeg).
+pub(crate) fn tool(env: &str, default: &str) -> String {
+    if let Ok(path) = std::env::var(env) {
+        return path;
+    }
+    bundled_dir()
+        .map(|dir| dir.join(format!("{default}{}", std::env::consts::EXE_SUFFIX)))
+        .filter(|path| path.is_file())
+        .map_or_else(
+            || default.into(),
+            |path| path.to_string_lossy().into_owned(),
+        )
 }
 
 pub(crate) fn spawn_error(name: &str, e: std::io::Error) -> String {
@@ -66,12 +71,12 @@ pub fn frame(
     rotation: crate::logic::Rotation,
 ) -> Result<Vec<u8>, String> {
     let bin = tool("FFMPEG", "ffmpeg");
-    let transpose = rotation
-        .transpose()
-        .map(|t| format!("transpose={t},"))
+    let rotate = rotation
+        .filter()
+        .map(|f| format!("{f},"))
         .unwrap_or_default();
     let scale = format!(
-        "{transpose}scale={PREVIEW_W}:{PREVIEW_H}:force_original_aspect_ratio=decrease,\
+        "{rotate}scale={PREVIEW_W}:{PREVIEW_H}:force_original_aspect_ratio=decrease,\
          pad={PREVIEW_W}:{PREVIEW_H}:(ow-iw)/2:(oh-ih)/2"
     );
     let mut cmd = Command::new(&bin);
@@ -126,6 +131,23 @@ fn load_direct(url: &str) -> Result<Video, String> {
     })
 }
 
+/// An image as an RGBA picture of `size`, fitted the way the intro appears in the output.
+pub fn still(image: &Path, size: (u32, u32)) -> Result<Vec<u8>, String> {
+    let bin = tool("FFMPEG", "ffmpeg");
+    let out = Command::new(&bin)
+        .args(["-hide_banner", "-loglevel", "error", "-nostdin", "-i"])
+        .arg(image)
+        .args(["-vf", &logic::fit_filter(size), "-frames:v", "1"])
+        .args(["-pix_fmt", "rgba", "-f", "rawvideo", "pipe:1"])
+        .output()
+        .map_err(|e| spawn_error(&bin, e))?;
+    if out.stdout.len() == size.0 as usize * size.1 as usize * 4 {
+        Ok(out.stdout)
+    } else {
+        Err(last_line(&out.stderr))
+    }
+}
+
 /// A video on disk for the offline editor.
 pub fn open_local(path: &Path) -> Result<Video, String> {
     if !path.is_file() {
@@ -175,9 +197,8 @@ pub struct ClipRequest {
     pub dir: PathBuf,
     pub name: String,
     pub watermark: Option<Overlay>,
-    /// Optional image shown as an intro frame at the start of the clip.
-    pub intro_frame: Option<PathBuf>,
-    pub intro_duration: f64,
+    /// An image shown over the start of the clip.
+    pub intro: Option<logic::Intro>,
 }
 
 /// Builds the clip into a temporary `.part` file and gives it its final name only on success.
@@ -219,8 +240,7 @@ fn run_ffmpeg(
             req.exact,
             req.rotation,
             req.watermark.as_ref(),
-            req.intro_frame.as_deref(),
-            req.intro_duration,
+            req.intro.as_ref(),
             out,
         ))
         .stdin(Stdio::null())
@@ -310,8 +330,7 @@ mod tests {
                 dir: dir.clone(),
                 name: "کلیپ تست".into(),
                 watermark: None,
-                intro_frame: None,
-                intro_duration: 0.0,
+                intro: None,
             };
             let mut last = 0.0;
             let out = export(&req, &Arc::default(), |p| last = p).unwrap();
@@ -387,8 +406,7 @@ mod tests {
                     dir: dir.join("out"),
                     name: format!("{name}-{kind}"),
                     watermark: overlay,
-                    intro_frame: None,
-                    intro_duration: 0.0,
+                    intro: None,
                 };
                 export(&request, &Arc::default(), |_| {}).unwrap();
             }

@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use rune::tok::{self, type_};
 use rune::{El, FileDialogOptions, ScrollSpec, TextEdit, Tx, col, row, text};
 
-use crate::ffmpeg_install;
 use crate::icons;
+use crate::jobs;
 use crate::settings::Settings;
 
 use super::dropdown::{self, Menu};
@@ -45,7 +45,6 @@ impl Form {
             dark_mode: current.dark_mode,
             watermark: current.watermark.clone(),
             remind_after: current.remind_after,
-            ffmpeg_notice_shown: current.ffmpeg_notice_shown,
         })
     }
 }
@@ -245,7 +244,7 @@ pub fn view(s: &State) -> El {
                             .gap(10.0)
                             .child(folders)
                             .child(grid)
-                            .child(ffmpeg_install(s))
+                            .child(ffmpeg_info(s))
                             .child(shortcuts),
                     ),
                 ),
@@ -253,32 +252,46 @@ pub fn view(s: &State) -> El {
         .child(row().w_full().justify_center().child(save))
 }
 
-fn ffmpeg_install(s: &State) -> El {
+/// Says which FFmpeg is in use, with the licences of the bundled one.
+fn ffmpeg_info(s: &State) -> El {
     let dark_mode = s.settings.dark_mode;
-    button(
-        "install-ffmpeg",
-        tr!("settings_tab.install_ffmpeg_offline"),
-        &icons::ADD,
-        dark_mode,
-    )
-    .w_full()
-    .h(34.0)
-    .on_press(move |s: &mut State| {
-        let handle = s.handle.clone();
-        std::thread::spawn(move || {
-            let result = ffmpeg_install::install_offline();
-            if let Some(handle) = &handle {
-                handle.update(move |s, _| match result {
-                    Ok(_) => {
-                        s.notify(tr!("settings_tab.ffmpeg_installed_offline"), None, 10);
-                    }
-                    Err(e) => {
-                        s.fail(trf!("settings_tab.ffmpeg_install_failed", e = e));
-                    }
-                });
-            }
-        });
-    })
+    let t = tok::theme(dark_mode);
+    let bundled = jobs::bundled_dir();
+    let note = match bundled {
+        Some(_) => tr!("settings_tab.ffmpeg_bundled"),
+        None => tr!("settings_tab.ffmpeg_system"),
+    };
+    let info = col().key("ffmpeg-info").w_full().gap(6.0).child(
+        text(note)
+            .font(type_::LABEL)
+            .color(t.text_secondary)
+            .w_full()
+            .wrap(),
+    );
+    // The .deb and the macOS app keep the licence texts elsewhere than the Windows installer.
+    let licences = bundled.and_then(|dir| {
+        [
+            dir.join("licenses"),
+            dir.join("../Resources/ffmpeg"),
+            dir.join("../../share/doc/cutlet/ffmpeg"),
+        ]
+        .into_iter()
+        .find(|path| path.is_dir())
+    });
+    match licences {
+        Some(folder) => info.child(
+            button(
+                "ffmpeg-licences",
+                tr!("settings_tab.ffmpeg_licences"),
+                &icons::FOLDER,
+                dark_mode,
+            )
+            .w_full()
+            .h(34.0)
+            .on_press(move |s: &mut State| s.open_folder(folder.clone())),
+        ),
+        None => info,
+    }
 }
 
 pub fn demo(s: &mut State) {

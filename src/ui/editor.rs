@@ -13,7 +13,7 @@ use rune::{
 
 use crate::icons;
 use crate::jobs;
-use crate::logic::{Rotation, Video, fmt_time, is_video_file, parse_time};
+use crate::logic::{Intro, Rotation, Video, fmt_time, is_video_file, parse_time};
 use crate::playback;
 use crate::settings::cache_dir;
 use crate::watermark::{IMAGE_EXTENSIONS, Kind, Position, Watermark, is_image_file};
@@ -42,8 +42,6 @@ pub struct Editor {
     /// The intro frame image shown on the player.
     intro_sprite: Option<SpriteView>,
     intro_sprite_id: u64,
-    /// The watermark's position-change interval in seconds (0 = fixed position).
-    watermark_interval: TextEdit,
     /// The watermark image that is shown and dragged on the player.
     sprite: Option<SpriteView>,
     sprite_id: u64,
@@ -106,8 +104,10 @@ impl Editor {
         self.rotation
     }
 
-    pub fn set_rotation(&mut self, rotation: Rotation) {
-        self.rotation = rotation;
+    /// The size of the output picture: the video's size after rotation.
+    fn output_size(&self) -> Option<(u32, u32)> {
+        let size = self.video.as_ref()?.size?;
+        Some(self.rotation.rotated_size(size))
     }
 }
 
@@ -127,6 +127,14 @@ fn videos_in(dir: &Path) -> Vec<PathBuf> {
 }
 
 impl State {
+    /// Rotating changes the preview, the picture's size and so the watermark and intro.
+    pub fn set_rotation(&mut self, rotation: Rotation) {
+        self.editor.rotation = rotation;
+        self.refresh_frame();
+        self.refresh_sprite();
+        self.refresh_intro();
+    }
+
     pub fn refresh_library(&mut self) {
         self.editor.library = videos_in(&self.settings.download_dir);
     }
@@ -177,6 +185,10 @@ impl State {
         tx.open_file(options, |s: &mut State, result, _| match result {
             Ok(Some(path)) => {
                 s.editor.intro_frame = TextEdit::new(&*path.to_string_lossy());
+                if s.editor.intro_duration.text.trim().is_empty() {
+                    s.editor.intro_duration = TextEdit::new("3");
+                }
+                s.refresh_intro();
             }
             Ok(None) => {}
             Err(e) => s.fail(trf!("editor.could_not_open_the_file", e = e)),
@@ -209,7 +221,7 @@ impl State {
         self.editor.sprite_id += 1;
         let id = self.editor.sprite_id;
         let mark = self.settings.watermark.clone();
-        let size = self.editor.video.as_ref().and_then(|v| v.size);
+        let size = self.editor.output_size();
         let (Some(size), Some(handle), Ok(true)) = (size, self.handle.clone(), mark.validate())
         else {
             self.editor.sprite = None;
@@ -237,10 +249,55 @@ impl State {
         });
     }
 
+    /// Loads the intro image for the player. A missing file means no image.
+    fn refresh_intro(&mut self) {
+        self.editor.intro_sprite_id += 1;
+        let id = self.editor.intro_sprite_id;
+        let path = PathBuf::from(self.editor.intro_frame.text.trim());
+        let (Some(video), Some(handle), true) = (
+            self.editor.output_size(),
+            self.handle.clone(),
+            path.is_file(),
+        ) else {
+            self.editor.intro_sprite = None;
+            return;
+        };
+        // The part of the player the video covers.
+        let fit =
+            (jobs::PREVIEW_W as f32 / video.0 as f32).min(jobs::PREVIEW_H as f32 / video.1 as f32);
+        let size = (
+            (video.0 as f32 * fit).round() as u32,
+            (video.1 as f32 * fit).round() as u32,
+        );
+        std::thread::spawn(move || {
+            let result = jobs::still(&path, size);
+            handle.update(move |s, _| {
+                if s.editor.intro_sprite_id != id {
+                    return;
+                }
+                s.editor.intro_sprite = None;
+                match result {
+                    Ok(rgba) => {
+                        s.editor.intro_sprite = Some(SpriteView {
+                            pixels: Pixels::from_rgba(size.0, size.1, rgba),
+                            size: video,
+                        });
+                    }
+                    Err(e) => s.fail(trf!("editor.preview", e = e)),
+                }
+            });
+        });
+    }
+
+    /// Seconds from the start of the clip to the playhead.
+    fn clip_time(&self) -> f64 {
+        self.editor.position - parse_time(&self.editor.start.text).unwrap_or(0.0)
+    }
+
     /// "Custom" in the menu: starts from the current position.
     pub fn custom_position(&self) -> Position {
         let current = self.settings.watermark.position;
-        let size = self.editor.video.as_ref().and_then(|v| v.size);
+        let size = self.editor.output_size();
         match (current, size, &self.editor.sprite) {
             (Position::Custom { .. }, ..) => current,
             (_, Some(video), Some(sprite)) => {
@@ -253,7 +310,7 @@ impl State {
 
     /// Dragging the watermark with the mouse; `scale` is screen points per video pixel.
     fn drag_watermark(&mut self, d: &Drag, scale: f32) {
-        let size = self.editor.video.as_ref().and_then(|v| v.size);
+        let size = self.editor.output_size();
         let (Some(video), Some(sprite)) = (size, &self.editor.sprite) else {
             return;
         };
@@ -303,6 +360,7 @@ impl State {
                         s.status = Status::Idle;
                         s.refresh_frame();
                         s.refresh_sprite();
+                        s.refresh_intro();
                     }
                     Err(e) => s.fail(e),
                 }
@@ -329,7 +387,6 @@ impl State {
         e.intro_duration = TextEdit::new("");
         e.intro_sprite = None;
         e.intro_sprite_id += 1;
-        e.watermark_interval = TextEdit::new("");
         self.status = Status::Idle;
         self.refresh_library();
     }
@@ -338,9 +395,12 @@ impl State {
         self.editor.video.as_ref().map_or(0.0, |v| v.duration)
     }
 
-    /// Both fields empty and the watermark on: the whole video.
+    /// Both fields empty and the picture is changed (watermark, rotation or intro): the whole
+    /// video.
     fn whole_video(&self) -> bool {
-        self.settings.watermark.kind != Kind::None
+        (self.settings.watermark.kind != Kind::None
+            || self.editor.rotation != Rotation::None
+            || !self.editor.intro_frame.text.trim().is_empty())
             && self.editor.start.text.trim().is_empty()
             && self.editor.end.text.trim().is_empty()
     }
@@ -471,6 +531,7 @@ impl State {
         let e = &self.editor;
         let request = playback::Request {
             stream: video.preview.clone(),
+            rotation: e.rotation,
             from: e.position,
             length: e
                 .play_until
@@ -550,25 +611,27 @@ impl State {
         if mark.kind != Kind::None && size.is_none() {
             return self.fail(tr!("watermark.no_size"));
         }
-        let intro_path = if self.editor.intro_frame.text.trim().is_empty() {
-            None
-        } else {
-            Some(PathBuf::from(self.editor.intro_frame.text.trim()))
+        let intro = match self.editor.intro_frame.text.trim() {
+            "" => None,
+            path => {
+                let image = PathBuf::from(path);
+                if !image.is_file() {
+                    return self.fail(tr!("editor.intro_frame_not_found"));
+                }
+                let Some(size) = self.editor.output_size() else {
+                    return self.fail(tr!("watermark.no_size"));
+                };
+                let duration = parse_time(&self.editor.intro_duration.text).unwrap_or(0.0);
+                if duration <= 0.0 {
+                    return self.fail(tr!("editor.intro_duration_required"));
+                }
+                Some(Intro {
+                    image,
+                    duration,
+                    size,
+                })
+            }
         };
-        if let Some(path) = &intro_path {
-            if !path.is_file() {
-                return self.fail(tr!("editor.intro_frame_not_found"));
-            }
-            if size.is_none() {
-                return self.fail(tr!("watermark.no_size"));
-            }
-        }
-        let intro_duration = parse_time(&self.editor.intro_duration.text)
-            .unwrap_or(0.0)
-            .max(0.0);
-        if intro_duration == 0.0 && intro_path.is_some() {
-            return self.fail(tr!("editor.intro_duration_required"));
-        }
         let mut request = jobs::ClipRequest {
             stream: video.best.clone(),
             start,
@@ -578,8 +641,7 @@ impl State {
             dir: self.settings.clip_dir.clone(),
             name,
             watermark: None,
-            intro_frame: intro_path,
-            intro_duration,
+            intro,
         };
         let cancel = Arc::new(AtomicBool::new(false));
         self.editor.export = Some((0.0, cancel.clone(), Instant::now()));
@@ -722,7 +784,7 @@ fn controls(s: &State) -> El {
 
 /// The watermark on the player, where it lands in the output.
 fn watermark_layer(s: &State, width: f32) -> Option<El> {
-    let video = s.editor.video.as_ref()?.size?;
+    let video = s.editor.output_size()?;
     let sprite = s.editor.sprite.as_ref()?;
     if !s.editor.has_preview {
         return None;
@@ -734,20 +796,49 @@ fn watermark_layer(s: &State, width: f32) -> Option<El> {
     let scale = fit * zoom;
     let left = (frame_w - video.0 as f32 * fit) / 2.0 * zoom;
     let top = (frame_h - video.1 as f32 * fit) / 2.0 * zoom;
-    let (x, y) = s.settings.watermark.position.place(video, sprite.size);
+    let mark = &s.settings.watermark;
+    let (x, y) = mark.position_at(s.clip_time()).place(video, sprite.size);
+    let layer = el()
+        .key("watermark")
+        .label(tr!("tab.watermark"))
+        .absolute(left + x as f32 * scale, top + y as f32 * scale)
+        .size(sprite.size.0 as f32 * scale, sprite.size.1 as f32 * scale)
+        .pixels_fit(&sprite.pixels, SurfaceFit::Fit);
+    // A watermark that moves by itself can't be dragged.
+    if mark.interval > 0.0 {
+        return Some(layer);
+    }
     let dragging = s.editor.drag_from.is_some();
     Some(
-        el().key("watermark")
-            .label(tr!("tab.watermark"))
-            .absolute(left + x as f32 * scale, top + y as f32 * scale)
-            .size(sprite.size.0 as f32 * scale, sprite.size.1 as f32 * scale)
-            .pixels_fit(&sprite.pixels, SurfaceFit::Fit)
+        layer
             .cursor(if dragging {
                 Cursor::Grabbing
             } else {
                 Cursor::Grab
             })
             .on_drag(move |s: &mut State, d: &mut Drag, _| s.drag_watermark(d, scale)),
+    )
+}
+
+/// The intro image, while the playhead is in the part of the clip it covers.
+fn intro_layer(s: &State, width: f32) -> Option<El> {
+    let sprite = s.editor.intro_sprite.as_ref()?;
+    let duration = parse_time(&s.editor.intro_duration.text)?;
+    if !s.editor.has_preview || !(0.0..duration).contains(&s.clip_time()) {
+        return None;
+    }
+    let (frame_w, frame_h) = (jobs::PREVIEW_W as f32, jobs::PREVIEW_H as f32);
+    let fit = (frame_w / sprite.size.0 as f32).min(frame_h / sprite.size.1 as f32);
+    let zoom = width / frame_w;
+    let (w, h) = (
+        sprite.size.0 as f32 * fit * zoom,
+        sprite.size.1 as f32 * fit * zoom,
+    );
+    Some(
+        el().key("intro")
+            .absolute((width - w) / 2.0, (frame_h * zoom - h) / 2.0)
+            .size(w, h)
+            .pixels_fit(&sprite.pixels, SurfaceFit::Fit),
     )
 }
 
@@ -766,7 +857,9 @@ fn player(s: &State, width: f32) -> El {
     if s.editor.has_preview {
         screen = screen.pixels_fit(&s.editor.preview, SurfaceFit::Fit);
     }
-    screen = screen.children(watermark_layer(s, width));
+    screen = screen
+        .children(watermark_layer(s, width))
+        .children(intro_layer(s, width));
     let clock = format!(
         "{} / {}",
         fmt_time(s.editor.position),
@@ -864,7 +957,13 @@ fn clip_section(s: &State) -> El {
                     "/path/intro.png",
                     |s| &mut s.editor.intro_frame,
                     dark_mode,
-                ),
+                )
+                .on_submit(|s: &mut State, _| s.refresh_intro())
+                .on_focus_change(|s: &mut State, focused, _| {
+                    if !focused {
+                        s.refresh_intro();
+                    }
+                }),
                 icon_button(
                     "browse-intro",
                     tr!("editor.choose_intro_frame"),
@@ -880,7 +979,7 @@ fn clip_section(s: &State) -> El {
             ltr_field(
                 &e.intro_duration,
                 "intro-duration",
-                "00:00:00",
+                "3",
                 |s| &mut s.editor.intro_duration,
                 dark_mode,
             ),
@@ -1187,6 +1286,8 @@ pub fn view(s: &State, (window_w, window_h): (f32, f32)) -> El {
         .min_h(0.0)
         .gap(16.0)
         .justify_center()
+        // Each column is as tall as its content, so nothing is cut off and the tab scrolls.
+        .items_start()
         .scroll(ScrollSpec {
             stick_bottom: false,
         })

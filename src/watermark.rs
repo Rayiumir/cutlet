@@ -193,6 +193,11 @@ impl Overlay {
     pub fn size(&self) -> (u32, u32) {
         self.size
     }
+
+    /// The raw RGBA image ffmpeg reads.
+    pub fn file(&self) -> &Path {
+        &self.file
+    }
 }
 
 /// Escaping an option value inside the filter graph (two levels, per the ffmpeg docs).
@@ -301,36 +306,39 @@ impl Watermark {
         Ok(Some(Overlay { file, size, x, y }))
     }
 
-    /// ffmpeg overlay x/y expressions that cycle through the preset positions every
-    /// `interval` seconds.
-    fn interval_coordinates(&self, video: (u32, u32), item: (u32, u32)) -> (String, String) {
-        let margin = (video.0.min(video.1) as f32 * 0.03).round() as i32;
-        let free = (
-            video.0 as i32 - item.0 as i32,
-            video.1 as i32 - item.1 as i32,
-        );
-        let free = (free.0.max(0), free.1.max(0));
-        let middle = (free.0 / 2, free.1 / 2);
-        let presets = [
-            (margin, margin),
-            (free.0 - margin, margin),
-            (margin, free.1 - margin),
-            (free.0 - margin, free.1 - margin),
-            middle,
-        ];
-        let step = format!("floor(t/{})", self.interval);
-        let index = format!("mod({step},5)");
-        let mut x = String::new();
-        let mut y = String::new();
-        for (i, (px, py)) in presets.iter().enumerate() {
-            if i > 0 {
-                x.push('+');
-                y.push('+');
-            }
-            x.push_str(&format!("(eq({index},{i}))*{px}"));
-            y.push_str(&format!("(eq({index},{i}))*{py}"));
+    /// The preset a moving watermark starts from: the chosen one, or the first.
+    fn first_preset(&self) -> usize {
+        Position::PRESETS
+            .iter()
+            .position(|p| *p == self.position)
+            .unwrap_or(0)
+    }
+
+    /// Where the watermark is `seconds` after the start of the clip.
+    pub fn position_at(&self, seconds: f64) -> Position {
+        if self.interval <= 0.0 {
+            return self.position;
         }
-        (x, y)
+        let step = (seconds.max(0.0) / self.interval) as usize;
+        Position::PRESETS[(self.first_preset() + step) % Position::PRESETS.len()]
+    }
+
+    /// ffmpeg overlay x/y expressions that follow [`Watermark::position_at`].
+    fn interval_coordinates(&self, video: (u32, u32), item: (u32, u32)) -> (String, String) {
+        let count = Position::PRESETS.len();
+        let index = format!(
+            "mod(floor(t/{})+{},{count})",
+            self.interval,
+            self.first_preset()
+        );
+        let mut x = Vec::with_capacity(count);
+        let mut y = Vec::with_capacity(count);
+        for (i, preset) in Position::PRESETS.iter().enumerate() {
+            let (px, py) = preset.place(video, item);
+            x.push(format!("eq({index},{i})*({px})"));
+            y.push(format!("eq({index},{i})*({py})"));
+        }
+        (x.join("+"), y.join("+"))
     }
 
     pub fn to_json(&self) -> Value {

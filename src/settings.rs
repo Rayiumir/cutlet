@@ -48,26 +48,12 @@ pub struct Settings {
     pub watermark: Watermark,
     /// No update pop-up before this time (seconds since 1970).
     pub remind_after: u64,
-    /// Whether the "FFmpeg is installed" notice has already been shown.
-    pub ffmpeg_notice_shown: bool,
 }
 
 pub fn now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
-}
-
-/// Whether ffmpeg and ffprobe are available on `PATH`.
-pub fn ffmpeg_installed() -> bool {
-    let ok = |bin: &str| {
-        std::process::Command::new(bin)
-            .arg("-version")
-            .output()
-            .map(|o| o.status.success())
-            .unwrap_or(false)
-    };
-    ok("ffmpeg") && ok("ffprobe")
 }
 
 fn home() -> PathBuf {
@@ -105,7 +91,6 @@ impl Default for Settings {
             language: Lang::default(),
             watermark: Watermark::default(),
             remind_after: 0,
-            ffmpeg_notice_shown: false,
         }
     }
 }
@@ -158,9 +143,6 @@ impl Settings {
         if let Some(time) = value.get("remind_after").and_then(Value::as_u64) {
             settings.remind_after = time;
         }
-        if let Some(shown) = value.get("ffmpeg_notice_shown").and_then(Value::as_bool) {
-            settings.ffmpeg_notice_shown = shown;
-        }
         settings
     }
 
@@ -174,7 +156,6 @@ impl Settings {
             "language": self.language.tag(),
             "watermark": self.watermark.to_json(),
             "remind_after": self.remind_after,
-            "ffmpeg_notice_shown": self.ffmpeg_notice_shown,
         })
         .to_string()
     }
@@ -206,7 +187,6 @@ mod tests {
                 ..Default::default()
             },
             remind_after: 1_800_000_000,
-            ffmpeg_notice_shown: false,
         };
         assert_eq!(
             Settings::from_json(&saved.to_json(), Settings::default()),

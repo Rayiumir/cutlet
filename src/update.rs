@@ -29,6 +29,8 @@ pub struct Release {
 pub enum Install {
     /// The `.deb` package
     Deb,
+    /// The Windows installer
+    Setup,
     /// The portable Windows executable
     Exe,
     /// The macOS disk image
@@ -40,7 +42,11 @@ pub enum Install {
 pub fn install_kind() -> Install {
     let exe = std::env::current_exe().unwrap_or_default();
     if cfg!(all(windows, target_arch = "x86_64")) {
-        Install::Exe
+        // Inno Setup leaves its uninstaller next to the program.
+        match exe.with_file_name("unins000.exe").is_file() {
+            true => Install::Setup,
+            false => Install::Exe,
+        }
     } else if cfg!(target_os = "macos") {
         Install::Dmg
     } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) && exe.starts_with("/usr/bin")
@@ -68,6 +74,7 @@ fn parse_release(json: &str, current: &str, install: Install) -> Option<Release>
     }
     let suffix = match install {
         Install::Deb => "_amd64.deb",
+        Install::Setup => "windows-x86_64-setup.exe",
         Install::Exe => "windows-x86_64.exe",
         Install::Dmg => "macos-universal.dmg",
         // Any file will do: the user is only sent to the releases page.
@@ -198,6 +205,7 @@ pub fn install(file: &Path, kind: Install) -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(save_error)?;
     match kind {
         Install::Deb => install_deb(file)?,
+        Install::Setup => run_setup(file, &exe)?,
         Install::Exe => replace_exe(file, &exe)?,
         Install::Dmg => return install_dmg(file),
         Install::Manual => return Err(tr!("update.install_by_hand").into()),
@@ -227,7 +235,8 @@ fn install_deb(file: &Path) -> Result<(), String> {
 #[cfg(target_os = "macos")]
 fn install_dmg(file: &Path) -> Result<PathBuf, String> {
     let attach = Command::new("hdiutil")
-        .args(["attach", "-nobrowse", "-noautoopen", "-plist", file])
+        .args(["attach", "-nobrowse", "-noautoopen", "-plist"])
+        .arg(file)
         .output()
         .map_err(|e| trf!("update.could_not_install", e = e))?;
     if !attach.status.success() {
@@ -288,6 +297,25 @@ fn replace_exe(new: &Path, exe: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Runs the installer over this installation, so that FFmpeg is updated too.
+fn run_setup(setup: &Path, exe: &Path) -> Result<(), String> {
+    // A running program can be renamed but not overwritten.
+    let old = exe.with_extension("exe.old");
+    let _ = fs::remove_file(&old);
+    fs::rename(exe, &old).map_err(save_error)?;
+    let status = Command::new(setup)
+        .args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"])
+        .status();
+    let failed = match status {
+        Ok(status) if status.success() && exe.is_file() => return Ok(()),
+        Ok(status) => status.to_string(),
+        Err(e) => e.to_string(),
+    };
+    // Put the working program back.
+    let _ = fs::rename(&old, exe);
+    Err(trf!("update.could_not_install", e = failed))
+}
+
 /// Removes what an earlier update left behind.
 pub fn clean_up(dir: &Path) {
     let _ = fs::remove_dir_all(dir);
@@ -304,6 +332,7 @@ mod tests {
         format!(
             r#"{{"tag_name":"{tag}","assets":[
               {{"name":"cutlet_9.0.0-1_amd64.deb","digest":"sha256:aa","browser_download_url":"{url}d.deb"}},
+              {{"name":"cutlet-windows-x86_64-setup.exe","digest":"sha256:cc","browser_download_url":"{url}s.exe"}},
               {{"name":"cutlet-windows-x86_64.exe","digest":"sha256:bb","browser_download_url":"{url}w.exe"}}]}}"#
         )
     }
@@ -318,6 +347,8 @@ mod tests {
         );
         let exe = parse_release(&ours, "0.9.0", Install::Exe).unwrap();
         assert_eq!(exe.sha256, "bb");
+        let setup = parse_release(&ours, "0.9.0", Install::Setup).unwrap();
+        assert_eq!(setup.sha256, "cc");
         assert_eq!(parse_release(&ours, "0.10.0", Install::Deb), None);
         assert_eq!(parse_release(&ours, "1.0.0", Install::Deb), None);
         let elsewhere = answer("v2.0.0", "https://example.com/");

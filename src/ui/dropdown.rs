@@ -144,8 +144,8 @@ impl Menu {
                 mark.interval = [0.0, 5.0, 10.0, 15.0, 30.0, 60.0][index];
             }
             Menu::Rotation => {
-                s.editor.set_rotation(Rotation::ALL[index]);
-                save_watermark = false;
+                s.set_rotation(Rotation::ALL[index]);
+                return;
             }
             Menu::Appearance => {
                 s.settings.appearance = Appearance::ALL[index];

@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use rune::Pixels;
 
 use crate::jobs::{PREVIEW_H, PREVIEW_W, last_line, spawn_error, tool};
-use crate::logic::{self, Stream};
+use crate::logic::{self, Rotation, Stream};
 
 const FPS: u32 = 30;
 /// ffmpeg's message when the audio output has no streams.
@@ -65,6 +65,7 @@ pub struct Request {
     pub from: f64,
     /// `None` means until the end of the video.
     pub length: Option<f64>,
+    pub rotation: Rotation,
 }
 
 /// `on_time` provides the video's current time. `on_end` is called only when playback itself
@@ -109,8 +110,13 @@ fn run(
             cmd.args(["-t", length]);
         }
     };
+    let rotate = request
+        .rotation
+        .filter()
+        .map(|f| format!("{f},"))
+        .unwrap_or_default();
     let scale = format!(
-        "fps={FPS},scale={PREVIEW_W}:{PREVIEW_H}:force_original_aspect_ratio=decrease,\
+        "{rotate}fps={FPS},scale={PREVIEW_W}:{PREVIEW_H}:force_original_aspect_ratio=decrease,\
          pad={PREVIEW_W}:{PREVIEW_H}:(ow-iw)/2:(oh-ih)/2"
     );
     limit(&mut cmd);
@@ -309,6 +315,7 @@ mod tests {
                 },
                 from: 1.0,
                 length,
+                rotation: Rotation::None,
             };
             let (tx, rx) = mpsc::channel();
             let (time_tx, times) = mpsc::channel();
