@@ -155,5 +155,16 @@
   "settings_tab.ffmpeg_included": "FFmpeg همراه کاتلت است و کامل است",
   "settings_tab.ffmpeg_on_system": "FFmpeg روی سیستم نصب است و همه‌ی نیازهای کاتلت را دارد",
   "settings_tab.ffmpeg_custom": "از FFmpeg تعیین‌شده با متغیرهای محیطی استفاده می‌شود",
-  "ffmpeg_setup.lacks": "{name} قابلیت {feature} را ندارد."
+  "settings_tab.ffmpeg_pick_file": "انتخاب فایل بسته محلی FFmpeg…",
+  "ffmpeg_setup.lacks": "{name} قابلیت {feature} را ندارد.",
+  "ffmpeg_setup.checksum_mismatch": "بررسی صحت (checksum) بسته دانلودشده FFmpeg ناموفق بود.",
+  "ffmpeg_setup.no_online_package": "بسته آنلاین ({package}) پیدا نشد و هیچ مدیر بسته پشتیبانی‌شده‌ای روی سیستم موجود نیست.",
+  "ffmpeg_setup.package_manager_failed": "نصب FFmpeg با {name} ناموفق بود: {e}",
+  "ffmpeg_prompt.missing_title": "FFmpeg نصب نشده است",
+  "ffmpeg_prompt.missing_body": "FFmpeg روی {system} پیدا نشد. کاتلت برای نمایش و خروجی ویدیو به FFmpeg نیاز دارد. آیا می‌خواهید اکنون به‌صورت خودکار نصب شود؟",
+  "ffmpeg_prompt.defective_title": "FFmpeg نیاز به تعمیر دارد",
+  "ffmpeg_prompt.defective_body": "FFmpeg روی {system} مشکل دارد: {reason}. آیا می‌خواهید اکنون به‌صورت خودکار دوباره نصب شود؟",
+  "ffmpeg_prompt.install_now": "نصب خودکار FFmpeg",
+  "ffmpeg_prompt.later": "بعداً",
+  "ffmpeg_prompt.open_settings": "باز کردن تنظیمات"
 }

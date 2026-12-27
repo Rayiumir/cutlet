@@ -266,12 +266,24 @@ pub struct Ffmpeg {
 }
 
 impl Ffmpeg {
-    fn busy(&self) -> bool {
+    pub fn health(&self) -> Option<&Health> {
+        self.health.as_ref()
+    }
+
+    pub fn progress(&self) -> Option<f32> {
+        self.progress
+    }
+
+    pub fn result(&self) -> Option<&Result<(), String>> {
+        self.result.as_ref()
+    }
+
+    pub fn busy(&self) -> bool {
         self.checking || self.progress.is_some()
     }
 
     /// Installing is for a missing or defective FFmpeg only, as found by a finished check.
-    fn may_install(&self) -> bool {
+    pub fn may_install(&self) -> bool {
         !self.busy() && matches!(self.health, Some(Health::Missing | Health::Defective(_)))
     }
 }
@@ -303,7 +315,7 @@ fn install_tile(system: System, enabled: bool, dark_mode: bool) -> El {
     match enabled {
         true => tile
             .press_scale(0.97)
-            .on_press_tx(|s: &mut State, tx| s.install_ffmpeg(tx)),
+            .on_press(|s: &mut State| s.auto_install_ffmpeg()),
         false => tile,
     }
 }
@@ -373,6 +385,19 @@ fn ffmpeg_info(s: &State) -> El {
     .disabled(s.ffmpeg.busy())
     .on_press(|s: &mut State| s.check_ffmpeg());
     info = info.child(check);
+    if s.ffmpeg.may_install() {
+        info = info.child(
+            button(
+                "ffmpeg-pick-file",
+                tr!("settings_tab.ffmpeg_pick_file"),
+                &icons::FOLDER,
+                dark_mode,
+            )
+            .w_full()
+            .h(34.0)
+            .on_press_tx(|s: &mut State, tx| s.install_ffmpeg(tx)),
+        );
+    }
     // The .deb and the macOS app keep the licence texts elsewhere than the other copies.
     let licences = jobs::installed_dir()
         .or_else(jobs::bundled_dir)
@@ -428,7 +453,49 @@ impl State {
             );
             handle.update(move |s, _| {
                 s.ffmpeg.checking = false;
+                let missing_or_bad = matches!(health, Health::Missing | Health::Defective(_));
+                if missing_or_bad && !s.ffmpeg_prompt_dismissed {
+                    s.ffmpeg_prompt_open = true;
+                } else if !missing_or_bad {
+                    s.ffmpeg_prompt_open = false;
+                }
                 s.ffmpeg.health = Some(health);
+            });
+        });
+    }
+
+    /// Automatically installs FFmpeg (bundled archive, GitHub release, or OS package manager).
+    pub fn auto_install_ffmpeg(&mut self) {
+        let Some(handle) = self.handle.clone() else {
+            return;
+        };
+        if !self.ffmpeg.may_install() {
+            return;
+        }
+        self.ffmpeg.progress = Some(0.0);
+        self.ffmpeg.result = None;
+        std::thread::spawn(move || {
+            let report = handle.clone();
+            let mut shown = 0.0;
+            let cache = settings::cache_dir().join("ffmpeg");
+            let result = ffmpeg_setup::auto_install(&settings::ffmpeg_dir(), &cache, |done| {
+                if done - shown >= 0.01 {
+                    shown = done;
+                    report.update(move |s, _| s.ffmpeg.progress = Some(done));
+                }
+            });
+            handle.update(move |s, _| {
+                s.ffmpeg.progress = None;
+                match &result {
+                    Ok(()) => {
+                        s.ffmpeg_prompt_open = false;
+                        s.notify(tr!("settings_tab.ffmpeg_success"), None, 5);
+                    }
+                    Err(e) => s.fail(trf!("settings_tab.ffmpeg_failed", e = e)),
+                }
+                s.ffmpeg.result = Some(result);
+                s.ffmpeg.health = None;
+                s.check_ffmpeg();
             });
         });
     }
