@@ -49,6 +49,8 @@ pub struct State {
     /// The open dropdown menu
     pub menu: Option<dropdown::Menu>,
     pub ffmpeg: settings_tab::Ffmpeg,
+    pub ffmpeg_prompt_open: bool,
+    pub ffmpeg_prompt_dismissed: bool,
 }
 
 impl State {
@@ -74,11 +76,14 @@ impl State {
             handle,
             menu: None,
             ffmpeg: settings_tab::Ffmpeg::default(),
+            ffmpeg_prompt_open: false,
+            ffmpeg_prompt_dismissed: false,
         }
     }
 
     pub fn started(&mut self) {
         self.refresh_library();
+        self.check_ffmpeg();
         self.check_for_update();
         if self.settings.appearance == Appearance::System {
             let handle = self.handle.clone();
@@ -233,6 +238,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(dropdown::overlay(s))
         .children(checklist_modal::view(s))
         .children(notices::toast(s))
+        .children(notices::ffmpeg_dialog(s))
         .children(notices::update_dialog(s))
 }
 

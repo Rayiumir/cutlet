@@ -7,7 +7,7 @@ packaging/ffmpeg/build.sh packaging/ffmpeg/out
 ```
 
 Tools needed: git, a C/C++ compiler, make, nasm, cmake, meson, ninja and pkg-config.
-On Linux also `libasound2-dev` and `libpulse-dev` for sound. On Windows use an MSYS2 MINGW64 shell.
+On Linux also `libasound2-dev` and `libpulse-dev` for sound. On Windows use an MSYS2 UCRT64 shell.
 
 ## What is in it
 
