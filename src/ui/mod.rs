@@ -215,7 +215,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .dir(s.settings.language.direction())
         // Dragging and dropping a video file onto the window
         .on_drop_files(|s: &mut State, paths, _| {
-            if s.update.is_none() && s.checklist.is_none() {
+            if s.update.is_none() && s.checklist.is_none() && !s.ffmpeg_prompt_open {
                 if s.tab == Tab::Batch {
                     s.add_batch_files(paths);
                 } else {
@@ -229,6 +229,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             space
                 && s.update.is_none()
                 && s.checklist.is_none()
+                && !s.ffmpeg_prompt_open
                 && s.editor.is_open()
                 && on_key(s, ev, tx)
         })
@@ -248,6 +249,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         || s.menu.is_some()
         || s.update.is_some()
         || s.checklist.is_some()
+        || s.ffmpeg_prompt_open
         || tx.text_focused()
     {
         return false;
