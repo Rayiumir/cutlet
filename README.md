@@ -18,6 +18,36 @@ A simple offline video editor for Linux and Windows. Cut out the part of a video
 - English and Persian interface, dark and light appearance
 - In-app updates
 
+## Screenshots
+
+<table class="table">
+  <thead>
+    <tr>
+      <th scope="col" width="1000px">Add Video</th>
+      <th scope="col" width="1000px">Edit & Video</th>
+      <th scope="col" width="1000px">Watermark</th>
+      <th scope="col" width="1000px">Settings</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>
+        <img src="./screenshots/cutlet_1.png" width="100%" alt="Add Video">
+      </td>
+      </td>
+      <td>
+        <img src="./screenshots/Cutlet_2.png" width="100%" alt="Edit & Video">
+      </td>
+      <td>
+        <img src="./screenshots/Cutlet_3.png" width="100%" alt="Watermark">
+      </td>
+      <td>
+        <img src="./screenshots/Cutlet_4.png" width="100%" alt="Settings">
+      </td>
+    </tr>
+  </tbody>
+</table>
+
 ## Requirements
 
 | System  | Supported |
