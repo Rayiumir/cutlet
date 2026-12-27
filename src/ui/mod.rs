@@ -44,6 +44,8 @@ pub struct State {
     /// The open dropdown menu
     pub menu: Option<dropdown::Menu>,
     pub ffmpeg: settings_tab::Ffmpeg,
+    pub ffmpeg_prompt_open: bool,
+    pub ffmpeg_prompt_dismissed: bool,
 }
 
 impl State {
@@ -67,11 +69,14 @@ impl State {
             handle,
             menu: None,
             ffmpeg: settings_tab::Ffmpeg::default(),
+            ffmpeg_prompt_open: false,
+            ffmpeg_prompt_dismissed: false,
         }
     }
 
     pub fn started(&mut self) {
         self.refresh_library();
+        self.check_ffmpeg();
         self.check_for_update();
         if self.settings.appearance == Appearance::System {
             let handle = self.handle.clone();
@@ -196,26 +201,36 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .dir(s.settings.language.direction())
         // Dragging and dropping a video file onto the window
         .on_drop_files(|s: &mut State, paths, _| {
-            if s.update.is_none() {
+            if s.update.is_none() && !s.ffmpeg_prompt_open {
                 s.dropped(paths);
             }
         })
         // Space always toggles play/pause in the editor, even when a button has focus.
         .on_key_preview(|s: &mut State, ev, tx| {
             let space = matches!(&ev.key, Key::Text(k) if k == " ");
-            space && s.update.is_none() && s.editor.is_open() && on_key(s, ev, tx)
+            space
+                && s.update.is_none()
+                && !s.ffmpeg_prompt_open
+                && s.editor.is_open()
+                && on_key(s, ev, tx)
         })
         .child(header(s))
         .child(status_line(s))
         .child(body)
         .children(dropdown::overlay(s))
         .children(notices::toast(s))
+        .children(notices::ffmpeg_dialog(s))
         .children(notices::update_dialog(s))
 }
 
 /// Shortcuts apply only in the editor and when no field has focus.
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if s.tab != Tab::Editor || s.menu.is_some() || s.update.is_some() || tx.text_focused() {
+    if s.tab != Tab::Editor
+        || s.menu.is_some()
+        || s.update.is_some()
+        || s.ffmpeg_prompt_open
+        || tx.text_focused()
+    {
         return false;
     }
     if ev.mods.cmd || ev.mods.alt {

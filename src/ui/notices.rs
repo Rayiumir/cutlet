@@ -6,6 +6,7 @@ use std::time::Duration;
 use rune::tok::{self, radius, type_};
 use rune::{Direction, El, col, el, icon, row, text};
 
+use crate::ffmpeg_setup::{Health, System};
 use crate::icons;
 use crate::settings::{cache_dir, now};
 use crate::update::{self, Install, Release};
@@ -297,6 +298,121 @@ pub fn update_dialog(s: &State) -> Option<El> {
             .center()
             .fill(rune::oklch(0.0, 0.0, 0.0).alpha(0.6))
             // The pop-up is closed only by its own buttons.
+            .modal_trap()
+            .child(dialog),
+    )
+}
+
+pub fn ffmpeg_dialog(s: &State) -> Option<El> {
+    if !s.ffmpeg_prompt_open || s.update.is_some() {
+        return None;
+    }
+    let dark_mode = s.settings.dark_mode;
+    let t = tok::theme(dark_mode);
+    let note =
+        |message: String, color| text(message).font(type_::BODY).color(color).w_full().wrap();
+    let (title, message) = match s.ffmpeg.health() {
+        Some(Health::Defective(reason)) => (
+            tr!("ffmpeg_prompt.defective_title").to_owned(),
+            trf!(
+                "ffmpeg_prompt.defective_body",
+                system = System::current().name(),
+                reason = reason
+            ),
+        ),
+        _ => (
+            tr!("ffmpeg_prompt.missing_title").to_owned(),
+            trf!(
+                "ffmpeg_prompt.missing_body",
+                system = System::current().name()
+            ),
+        ),
+    };
+    let mut dialog = col()
+        .key("ffmpeg-dialog")
+        .role("dialog")
+        .w(DIALOG_W)
+        .padding(22.0)
+        .gap(14.0)
+        .radius(radius::MD)
+        .fill(t.bg)
+        .border(1.0, t.separator)
+        .child(
+            text(title)
+                .font(tok::TextStyle::new(22.0, 600.0))
+                .color(t.text),
+        )
+        .child(note(message, t.text_secondary));
+
+    if let Some(progress) = s.ffmpeg.progress() {
+        dialog = dialog
+            .child(note(
+                trf!(
+                    "settings_tab.ffmpeg_installing",
+                    percent = format!("{:.0}", progress * 100.0)
+                ),
+                t.text,
+            ))
+            .child(progress_bar(progress, DIALOG_W - 44.0, dark_mode));
+    } else {
+        if let Some(Err(error)) = s.ffmpeg.result() {
+            dialog = dialog.child(note(
+                trf!("settings_tab.ffmpeg_failed", e = error),
+                error_color(),
+            ));
+        }
+        dialog = dialog
+            .child(
+                row()
+                    .w_full()
+                    .gap(8.0)
+                    .child(
+                        primary(
+                            "ffmpeg-prompt-install",
+                            tr!("ffmpeg_prompt.install_now"),
+                            &icons::SAVE,
+                            dark_mode,
+                        )
+                        .grow(1.0)
+                        .disabled(!s.ffmpeg.may_install())
+                        .on_press(State::auto_install_ffmpeg),
+                    )
+                    .child(
+                        button(
+                            "ffmpeg-prompt-later",
+                            tr!("ffmpeg_prompt.later"),
+                            &icons::CANCEL,
+                            dark_mode,
+                        )
+                        .grow(1.0)
+                        .on_press(|s: &mut State| {
+                            s.ffmpeg_prompt_open = false;
+                            s.ffmpeg_prompt_dismissed = true;
+                        }),
+                    ),
+            )
+            .child(
+                button(
+                    "ffmpeg-prompt-settings",
+                    tr!("ffmpeg_prompt.open_settings"),
+                    &icons::SETTINGS,
+                    dark_mode,
+                )
+                .w_full()
+                .on_press(|s: &mut State| {
+                    s.ffmpeg_prompt_open = false;
+                    s.ffmpeg_prompt_dismissed = true;
+                    s.switch_tab(super::Tab::Settings);
+                }),
+            );
+    }
+
+    Some(
+        el().key("ffmpeg-scrim")
+            .dir(s.settings.language.direction())
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .center()
+            .fill(rune::oklch(0.0, 0.0, 0.0).alpha(0.6))
             .modal_trap()
             .child(dialog),
     )
