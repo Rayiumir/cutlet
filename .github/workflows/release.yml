@@ -79,15 +79,19 @@ jobs:
             echo "Version is still $current. Skipping."
           fi
 
-  ffmpeg:
-    name: Build FFmpeg
-    needs: check-version
-    if: needs.check-version.outputs.should_release == 'true'
-    uses: ./.github/workflows/ffmpeg.yml
+      - name: Check the committed FFmpeg packages
+        if: steps.version.outputs.should_release == 'true'
+        run: |
+          missing=0
+          for name in linux-x86_64 windows-x86_64 macos-arm64 macos-x86_64; do
+            file="ffmpeg/cutlet-ffmpeg-$name.tar.gz"
+            [ -f "$file" ] || { echo "::error::$file is missing. Build it with packaging/ffmpeg/package.sh and commit it."; missing=1; }
+          done
+          exit "$missing"
 
   linux:
     name: Build Linux (deb)
-    needs: [check-version, ffmpeg]
+    needs: check-version
     if: needs.check-version.outputs.should_release == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 45
@@ -109,15 +113,10 @@ jobs:
       - name: Build release binary
         run: cargo build --locked --release --bin cutlet
 
-      - uses: actions/download-artifact@v8
-        with:
-          name: ffmpeg-linux.tar.gz
-
       - name: Unpack FFmpeg
         run: |
           mkdir -p packaging/ffmpeg/out
-          tar -xzf ffmpeg-linux.tar.gz -C packaging/ffmpeg/out
-          cp ffmpeg-linux.tar.gz ffmpeg/cutlet-ffmpeg-linux-x86_64.tar.gz
+          tar -xzf ffmpeg/cutlet-ffmpeg-linux-x86_64.tar.gz -C packaging/ffmpeg/out
 
       - name: Package deb
         run: |
@@ -132,7 +131,7 @@ jobs:
 
   windows:
     name: Build Windows (installer)
-    needs: [check-version, ffmpeg]
+    needs: check-version
     if: needs.check-version.outputs.should_release == 'true'
     runs-on: windows-latest
     timeout-minutes: 45
@@ -152,16 +151,11 @@ jobs:
           mkdir -p dist
           cp target/release/cutlet.exe dist/cutlet-windows-x86_64.exe
 
-      - uses: actions/download-artifact@v8
-        with:
-          name: ffmpeg-windows.tar.gz
-
       - name: Unpack FFmpeg
         shell: bash
         run: |
           mkdir -p packaging/ffmpeg/out
-          tar -xzf ffmpeg-windows.tar.gz -C packaging/ffmpeg/out
-          cp ffmpeg-windows.tar.gz ffmpeg/cutlet-ffmpeg-windows-x86_64.tar.gz
+          tar -xzf ffmpeg/cutlet-ffmpeg-windows-x86_64.tar.gz -C packaging/ffmpeg/out
 
       - name: Build the installer
         shell: pwsh
@@ -188,7 +182,7 @@ jobs:
 
   macos:
     name: Build macOS (dmg)
-    needs: [check-version, ffmpeg]
+    needs: check-version
     if: needs.check-version.outputs.should_release == 'true'
     runs-on: macos-latest
     timeout-minutes: 45
@@ -207,19 +201,11 @@ jobs:
           cargo build --locked --release --bin cutlet --target aarch64-apple-darwin
           cargo build --locked --release --bin cutlet --target x86_64-apple-darwin
 
-      - uses: actions/download-artifact@v8
-        with:
-          name: ffmpeg-macos-arm64.tar.gz
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: ffmpeg-macos-x86_64.tar.gz
-
       - name: Unpack FFmpeg
         run: |
           for arch in arm64 x86_64; do
             mkdir -p "ffmpeg/$arch"
-            tar -xzf "ffmpeg-macos-$arch.tar.gz" -C "ffmpeg/$arch"
+            tar -xzf "ffmpeg/cutlet-ffmpeg-macos-$arch.tar.gz" -C "ffmpeg/$arch"
           done
 
       - name: Create app bundle
@@ -259,7 +245,7 @@ jobs:
           mkdir -p "$app/Contents/Resources/ffmpeg"
           cp ffmpeg/arm64/NOTICE.txt ffmpeg/arm64/licenses/* "$app/Contents/Resources/ffmpeg/"
           for arch in arm64 x86_64; do
-            cp "ffmpeg-macos-$arch.tar.gz" "$app/Contents/Resources/ffmpeg/cutlet-ffmpeg-macos-$arch.tar.gz"
+            cp "ffmpeg/cutlet-ffmpeg-macos-$arch.tar.gz" "$app/Contents/Resources/ffmpeg/cutlet-ffmpeg-macos-$arch.tar.gz"
           done
           for tool in ffmpeg ffprobe ffplay; do
             lipo -create -output "$app/Contents/MacOS/$tool" "ffmpeg/arm64/$tool" "ffmpeg/x86_64/$tool"
@@ -284,7 +270,7 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    needs: [check-version, ffmpeg, linux, windows, macos]
+    needs: [check-version, linux, windows, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -295,13 +281,16 @@ jobs:
           path: dist
           merge-multiple: true
 
-      # What people without internet on their computer carry over and choose in the settings.
-      - name: Name the offline FFmpeg packages
+      - uses: actions/checkout@v7
+        with:
+          path: repo
+
+      # The offline packages, and the source the GPL requires next to them (packed, not built).
+      - name: Add the FFmpeg packages and source
         run: |
-          cp dist/ffmpeg-linux.tar.gz dist/cutlet-ffmpeg-linux-x86_64.tar.gz
-          cp dist/ffmpeg-windows.tar.gz dist/cutlet-ffmpeg-windows-x86_64.tar.gz
-          cp dist/ffmpeg-macos-arm64.tar.gz dist/cutlet-ffmpeg-macos-arm64.tar.gz
-          cp dist/ffmpeg-macos-x86_64.tar.gz dist/cutlet-ffmpeg-macos-x86_64.tar.gz
+          mkdir -p dist
+          cp repo/ffmpeg/cutlet-ffmpeg-*.tar.gz dist/
+          bash repo/packaging/ffmpeg/build.sh --source "$PWD/dist/cutlet-ffmpeg-source.tar.xz"
 
       - name: List files
         run: ls -lR dist

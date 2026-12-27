@@ -9,18 +9,22 @@ The install buttons in **Settings** take the package for the running system from
 | macOS, Apple silicon | `cutlet-ffmpeg-macos-arm64.tar.gz` |
 | macOS, Intel | `cutlet-ffmpeg-macos-x86_64.tar.gz` |
 
-The release workflow builds them, puts them into the installers and attaches them to the release.
-To get them without a release, run **Actions → FFmpeg packages → Run workflow** on GitHub,
-download the artifacts and rename `ffmpeg-<system>.tar.gz` to the names above.
-With `cargo run` (a debug build) this folder is used directly. Next to a portable program, make a
-folder called `ffmpeg` and put the package in it.
+These packages are built on your own computers and committed here; CI only puts them into the
+installers. With `cargo run` (a debug build) this folder is used directly. Next to a portable
+program, make a folder called `ffmpeg` and put the package in it.
 
-To build the one for your own computer, from the project folder:
+To build the package for the system you are on, from the project folder:
 
 ```sh
-packaging/ffmpeg/build.sh packaging/ffmpeg/out
-tar -czf ffmpeg/cutlet-ffmpeg-linux-x86_64.tar.gz -C packaging/ffmpeg/out .
+packaging/ffmpeg/package.sh
 ```
 
-The packages are not stored in git: they are large, and the programs in them are GPL, so they must
-be distributed with their source (`cutlet-ffmpeg-source.tar.xz` on the releases page).
+| Run it on | Needs |
+|-----------|-------|
+| Linux | Docker (builds in Ubuntu 22.04, so the programs also run on older systems) |
+| Windows | An MSYS2 MINGW64 shell with the tools listed in `packaging/ffmpeg/README.md` |
+| macOS | `brew install nasm meson ninja cmake pkg-config`; each kind of Mac builds its own |
+
+Build all four again whenever `packaging/ffmpeg/build.sh` changes. The programs are GPL: whoever
+gets them must also be offered their source (`build.sh --source FILE`). The release workflow
+attaches it to every release.

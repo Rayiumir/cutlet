@@ -34,7 +34,8 @@ So the three programs are GPL-2.0-or-later. Nothing non-free is enabled.
 
 ## When distributing
 
-The release workflow does all of this; keep it that way if you package by hand.
+The release workflow does all of this for releases. The packages committed in `ffmpeg/` are also a
+distribution, so publish the matching source when you push them to a public repository.
 
 1. Ship `NOTICE.txt` and the `licenses` folder with the binaries.
 2. Publish `cutlet-ffmpeg-source.tar.xz` (`build.sh --source FILE`) next to the binaries, in the

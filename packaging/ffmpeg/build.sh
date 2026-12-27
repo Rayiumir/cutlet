@@ -56,7 +56,7 @@ if [ "${1:-}" = "--source" ]; then
     [ -n "$name" ] || continue
     git -C "$src/$name" archive --prefix="$name/" HEAD | tar -x -C "$stage"
   done <<<"$SOURCES"
-  cp "$here/build.sh" "$here/README.md" "$stage/"
+  cp "$here/build.sh" "$here/glibc-compat.c" "$here/README.md" "$stage/"
   tar -cJf "$out" -C "$work/source" cutlet-ffmpeg-source
   exit 0
 fi
@@ -66,10 +66,9 @@ mkdir -p "$out" "$deps"
 out="$(cd "$out" && pwd)"
 fetch
 
-# Only our own static libraries take priority; system pkg-config files remain
-# available as a fallback (needed e.g. for zlib.pc on MSYS2 where zlib's
-# Makefile install does not generate one).
+# Only our own static libraries: nothing from the build machine may slip into the binaries.
 export PKG_CONFIG_PATH="$deps/lib/pkgconfig"
+export PKG_CONFIG_LIBDIR="$deps/lib/pkgconfig"
 
 cross="${CROSS:-}"
 system="$(uname -s)"
@@ -78,9 +77,18 @@ exe=""
 threads="--enable-pthreads"
 cxx_lib="-lstdc++"
 ldflags="-L$deps/lib"
+compat=""
 case "$system" in
   Linux)
     # SDL needs the system's own pkg-config files to find the sound headers.
+    # Built on a newer distribution, keep the programs able to run on older ones.
+    glibc="$(getconf GNU_LIBC_VERSION | cut -d' ' -f2)"
+    if [ "$(uname -m)" = x86_64 ] && [ "$(printf '2.38\n%s\n' "$glibc" | sort -V | head -n1)" = 2.38 ]; then
+      mkdir -p "$work"
+      compat="$work/glibc-compat.o"
+      "${CC:-gcc}" -std=c11 -D_POSIX_C_SOURCE=200809L -O2 -fPIC -c "$here/glibc-compat.c" -o "$compat"
+      ldflags="$ldflags -Wl,--wrap=fmod -Wl,--wrap=fmodf"
+    fi
     ;;
   Darwin)
     cxx_lib="-lc++"
@@ -147,27 +155,6 @@ else
   (cd "$work/build/zlib" && ./configure --static --prefix="$deps" && make -j"$jobs" install)
 fi
 
-# zlib's make install does not produce a zlib.pc, but freetype2.pc declares
-# `Requires: zlib`. Generate one so pkg-config --exists freetype2 succeeds.
-if [ ! -f "$deps/lib/pkgconfig/zlib.pc" ]; then
-  mkdir -p "$deps/lib/pkgconfig"
-  cat >"$deps/lib/pkgconfig/zlib.pc" <<ZLIBPC
-prefix=$deps
-exec_prefix=\${prefix}
-libdir=\${exec_prefix}/lib
-includedir=\${prefix}/include
-
-Name: zlib
-Description: zlib compression library
-Version: 1.3.1
-URL: https://zlib.net
-Requires:
-Libs: -L\${libdir} -lz
-Libs.private:
-Cflags: -I\${includedir}
-ZLIBPC
-fi
-
 echo "== x264"
 rm -rf "$work/build/x264" && mkdir -p "$work/build/x264"
 (cd "$work/build/x264" &&
@@ -176,6 +163,12 @@ rm -rf "$work/build/x264" && mkdir -p "$work/build/x264"
   make -j"$jobs" install)
 
 echo "== freetype"
+# FreeType searches for bzip2 even when told not to, and would then list it in freetype2.pc,
+# where FFmpeg can't resolve it. Make that search obey -Dbzip2=disabled.
+sed "s/dependency('bzip2', required: false)/dependency('bzip2', required: get_option('bzip2'))/" \
+  "$src/freetype/meson.build" >"$work/freetype-meson.build"
+cp "$work/freetype-meson.build" "$src/freetype/meson.build"
+grep -qF "dependency('bzip2', required: get_option('bzip2'))" "$src/freetype/meson.build"
 meson_lib freetype -Dharfbuzz=disabled -Dbrotli=disabled -Dbzip2=disabled -Dpng=disabled \
   -Dzlib=system -Dtests=disabled
 
@@ -238,7 +231,11 @@ rm -rf "$work/build/ffmpeg" && mkdir -p "$work/build/ffmpeg"
   "$src/ffmpeg/configure" --prefix="$work/install" "${configure[@]}" \
     ${ffmpeg_cross[@]+"${ffmpeg_cross[@]}"} \
     --pkg-config-flags=--static --extra-cflags="-I$deps/include" --extra-ldflags="$ldflags" \
-    --extra-libs="$cxx_lib" &&
+    --extra-libs="${compat:+$compat -lm} $cxx_lib" || {
+    # configure only says what failed; the reason is in its log, which CI would lose.
+    tail -n 60 ffbuild/config.log >&2
+    exit 1
+  }
   make -j"$jobs")
 
 for name in ffmpeg ffprobe ffplay; do
