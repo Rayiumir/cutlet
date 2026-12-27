@@ -27,6 +27,15 @@ ffmpeg    https://github.com/FFmpeg/FFmpeg.git       db69d06eeeab4f46da15030a80d
 
 here="$(cd "$(dirname "$0")" && pwd)"
 work="${FFMPEG_WORK:-$PWD/ffmpeg-build}"
+# Use the short Windows path because configure splits compiler flags on spaces.
+if [[ "$work" == *" "* ]] && command -v cygpath >/dev/null; then
+  mkdir -p "$work"
+  work="$(cygpath -u "$(cygpath -ams "$work")")"
+  if [[ "$work" == *" "* ]]; then
+    echo "Set FFMPEG_WORK to an absolute path without spaces." >&2
+    exit 1
+  fi
+fi
 src="$work/src"
 deps="$work/deps"
 jobs="${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)}"
@@ -163,14 +172,26 @@ rm -rf "$work/build/x264" && mkdir -p "$work/build/x264"
   make -j"$jobs" install)
 
 echo "== freetype"
-# FreeType searches for bzip2 even when told not to, and would then list it in freetype2.pc,
-# where FFmpeg can't resolve it. Make that search obey -Dbzip2=disabled.
+# FreeType 2.13.3 probes bzip2 despite -Dbzip2=disabled. On MinGW, FFmpeg puts
+# the resulting libbz2.dll.a before -lfreetype, leaving BZ2_* symbols unresolved.
 sed "s/dependency('bzip2', required: false)/dependency('bzip2', required: get_option('bzip2'))/" \
   "$src/freetype/meson.build" >"$work/freetype-meson.build"
 cp "$work/freetype-meson.build" "$src/freetype/meson.build"
 grep -qF "dependency('bzip2', required: get_option('bzip2'))" "$src/freetype/meson.build"
 meson_lib freetype -Dharfbuzz=disabled -Dbrotli=disabled -Dbzip2=disabled -Dpng=disabled \
   -Dzlib=system -Dtests=disabled
+
+# Check FreeType before building HarfBuzz and SDL. pkg-config can succeed
+# even when the link flags include an unwanted bzip2 import library.
+if [ -n "$exe" ]; then
+  ft_libs="$(pkg-config --static --print-errors --libs freetype2)"
+  case "$ft_libs" in
+    *-lbz2*|*libbz2.*)
+      echo "FreeType unexpectedly links bzip2 despite -Dbzip2=disabled: $ft_libs" >&2
+      exit 1
+      ;;
+  esac
+fi
 
 echo "== fribidi"
 meson_lib fribidi -Ddocs=false -Dtests=false -Dbin=false
