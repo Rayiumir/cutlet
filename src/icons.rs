@@ -122,6 +122,24 @@ pub static STAMP: Icon = Icon {
     body: r##"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22h14" /><path d="M19.27 13.73A2.5 2.5 0 0 0 17.5 13h-11A2.5 2.5 0 0 0 4 15.5V17a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-1.5c0-.66-.26-1.3-.73-1.77Z" /><path d="M14 13V8.5C14 7 15 7 15 5a3 3 0 0 0-3-3c-1.66 0-3 1-3 3s1 2 1 3.5V13" /></g>"##,
 };
 
+pub static LAYERS: Icon = Icon {
+    name: "layers",
+    view: 24.0,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z" /><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65" /><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65" /></g>"##,
+};
+
+pub static ALERT: Icon = Icon {
+    name: "triangle-alert",
+    view: 24.0,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" /><path d="M12 9v4" /><path d="M12 17h.01" /></g>"##,
+};
+
+pub static TRASH: Icon = Icon {
+    name: "trash-2",
+    view: 24.0,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /></g>"##,
+};
+
 pub static LOGO: Icon = Icon::svg(
     "cutlet",
     r##"<svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg"><rect x="3" y="3" width="506" height="506" rx="113" fill="#F4F1EA" stroke="#E0DACD" stroke-width="6"/><path d="M168 128 L333 216 L168 282 Z" transform="translate(20 -8)" fill="#F26B1D" stroke="#F26B1D" stroke-width="20" stroke-linejoin="round"/><path d="M168 326 L380 241 L408 256 L168 384 Z" fill="#17181D" stroke="#17181D" stroke-width="20" stroke-linejoin="round"/></svg>"##,

@@ -1,5 +1,7 @@
 //! Shared state and overall layout: two tabs.
 
+mod batch;
+mod checklist_modal;
 mod dropdown;
 mod editor;
 mod notices;
@@ -18,6 +20,7 @@ use self::widgets::{error_color, tab_button};
 #[derive(Clone, Copy, PartialEq)]
 pub enum Tab {
     Editor,
+    Batch,
     Settings,
 }
 
@@ -33,6 +36,8 @@ pub struct State {
     pub status: Status,
     pub settings: Settings,
     pub editor: editor::Editor,
+    pub batch: batch::Batch,
+    pub checklist: Option<checklist_modal::ChecklistModal>,
     pub form: settings_tab::Form,
     /// The card in the corner, e.g. after saving a file.
     pub toast: Option<notices::Toast>,
@@ -61,6 +66,8 @@ impl State {
             form: settings_tab::Form::new(&settings),
             settings,
             editor,
+            batch: batch::Batch::default(),
+            checklist: None,
             toast: None,
             toast_id: 0,
             update: None,
@@ -157,6 +164,12 @@ fn tabs(s: &State) -> El {
             Tab::Editor,
         ))
         .child(tab(
+            "tab-batch",
+            tr!("app.batch"),
+            &icons::LAYERS,
+            Tab::Batch,
+        ))
+        .child(tab(
             "tab-settings",
             tr!("app.settings"),
             &icons::SETTINGS,
@@ -185,6 +198,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = tok::theme(s.settings.dark_mode);
     let body = match s.tab {
         Tab::Editor => editor::view(s, cx.window_size()),
+        Tab::Batch => batch::view(s),
         Tab::Settings => settings_tab::view(s),
     };
     col()
@@ -196,26 +210,40 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .dir(s.settings.language.direction())
         // Dragging and dropping a video file onto the window
         .on_drop_files(|s: &mut State, paths, _| {
-            if s.update.is_none() {
-                s.dropped(paths);
+            if s.update.is_none() && s.checklist.is_none() {
+                if s.tab == Tab::Batch {
+                    s.add_batch_files(paths);
+                } else {
+                    s.dropped(paths);
+                }
             }
         })
         // Space always toggles play/pause in the editor, even when a button has focus.
         .on_key_preview(|s: &mut State, ev, tx| {
             let space = matches!(&ev.key, Key::Text(k) if k == " ");
-            space && s.update.is_none() && s.editor.is_open() && on_key(s, ev, tx)
+            space
+                && s.update.is_none()
+                && s.checklist.is_none()
+                && s.editor.is_open()
+                && on_key(s, ev, tx)
         })
         .child(header(s))
         .child(status_line(s))
         .child(body)
         .children(dropdown::overlay(s))
+        .children(checklist_modal::view(s))
         .children(notices::toast(s))
         .children(notices::update_dialog(s))
 }
 
 /// Shortcuts apply only in the editor and when no field has focus.
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if s.tab != Tab::Editor || s.menu.is_some() || s.update.is_some() || tx.text_focused() {
+    if s.tab != Tab::Editor
+        || s.menu.is_some()
+        || s.update.is_some()
+        || s.checklist.is_some()
+        || tx.text_focused()
+    {
         return false;
     }
     if ev.mods.cmd || ev.mods.alt {
@@ -247,6 +275,7 @@ fn persian(s: &mut State) {
 
 pub const SCENES: &[(&str, Scene)] = &[
     ("editor", editor::demo),
+    ("batch", batch::demo),
     ("settings", settings_tab::demo),
     ("watermark", |s| {
         editor::demo(s);
@@ -255,6 +284,10 @@ pub const SCENES: &[(&str, Scene)] = &[
     ("editor-fa", |s| {
         persian(s);
         editor::demo(s);
+    }),
+    ("batch-fa", |s| {
+        persian(s);
+        batch::demo(s);
     }),
     ("settings-fa", |s| {
         persian(s);

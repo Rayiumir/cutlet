@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use crate::i18n::Lang;
 use crate::logic;
+use crate::preset::Preset;
 use crate::watermark::Watermark;
 
 /// How the light/dark appearance is chosen.
@@ -46,6 +47,8 @@ pub struct Settings {
     /// Interface language; defaults to English
     pub language: Lang,
     pub watermark: Watermark,
+    /// Saved custom export presets for batch processing.
+    pub presets: Vec<Preset>,
     /// No update pop-up before this time (seconds since 1970).
     pub remind_after: u64,
 }
@@ -90,6 +93,7 @@ impl Default for Settings {
             dark_mode: false,
             language: Lang::default(),
             watermark: Watermark::default(),
+            presets: Vec::new(),
             remind_after: 0,
         }
     }
@@ -145,6 +149,9 @@ impl Settings {
         if let Some(mark) = value.get("watermark") {
             settings.watermark = Watermark::from_json(mark);
         }
+        if let Some(list) = value.get("presets").and_then(Value::as_array) {
+            settings.presets = list.iter().filter_map(Preset::from_json).collect();
+        }
         if let Some(time) = value.get("remind_after").and_then(Value::as_u64) {
             settings.remind_after = time;
         }
@@ -152,6 +159,7 @@ impl Settings {
     }
 
     fn to_json(&self) -> String {
+        let presets: Vec<Value> = self.presets.iter().map(Preset::to_json).collect();
         json!({
             "download_dir": self.download_dir.to_string_lossy(),
             "clip_dir": self.clip_dir.to_string_lossy(),
@@ -160,6 +168,7 @@ impl Settings {
             "appearance": self.appearance.id(),
             "language": self.language.tag(),
             "watermark": self.watermark.to_json(),
+            "presets": presets,
             "remind_after": self.remind_after,
         })
         .to_string()
@@ -191,6 +200,7 @@ mod tests {
                 text: "x".into(),
                 ..Default::default()
             },
+            presets: Vec::new(),
             remind_after: 1_800_000_000,
         };
         assert_eq!(

@@ -11,13 +11,16 @@ use rune::{
     TextEdit, Tx, col, el, icon, row, text,
 };
 
+use crate::checklist::{ExportPlan, PlannedItem, build_checklist, free_disk_space};
 use crate::icons;
 use crate::jobs;
 use crate::logic::{Intro, Rotation, Video, fmt_time, is_video_file, parse_time};
 use crate::playback;
+use crate::preset::{OutputFormat, Quality, ScaleSize};
 use crate::settings::cache_dir;
 use crate::watermark::{IMAGE_EXTENSIONS, Kind, Position, Watermark, is_image_file};
 
+use super::checklist_modal::{ChecklistModal, ChecklistOrigin};
 use super::dropdown::{self, Menu};
 use super::widgets::{
     button, card, field, icon_button, labelled, ltr_field, primary, progress_bar, tab_button,
@@ -102,6 +105,10 @@ impl Editor {
 
     pub fn rotation(&self) -> Rotation {
         self.rotation
+    }
+
+    pub fn library(&self) -> &[PathBuf] {
+        &self.library
     }
 
     /// The size of the output picture: the video's size after rotation.
@@ -596,6 +603,82 @@ impl State {
             Err(e) => return self.fail(e),
         };
         let mark = self.settings.watermark.clone();
+        let watermark_error = mark.validate().err();
+        let Some(video) = &self.editor.video else {
+            return;
+        };
+        let name = match self.editor.name.text.trim() {
+            "" => format!("{} {}", video.title, fmt_time(start)),
+            name => name.to_owned(),
+        };
+        let intro_text = self.editor.intro_frame.text.trim();
+        let intro_enabled = !intro_text.is_empty();
+        let intro_error = if intro_enabled {
+            let image = PathBuf::from(intro_text);
+            if !image.is_file() {
+                Some(tr!("editor.intro_frame_not_found").into())
+            } else if parse_time(&self.editor.intro_duration.text).unwrap_or(0.0) <= 0.0 {
+                Some(tr!("editor.intro_duration_required").into())
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let quality = if self.settings.exact {
+            Quality::Balanced
+        } else {
+            Quality::FastCopy
+        };
+        let source_path = PathBuf::from(&video.best.url);
+        let source_bytes = std::fs::metadata(&source_path).ok().map(|m| m.len());
+        let plan = ExportPlan {
+            items: vec![PlannedItem {
+                source: Some(source_path),
+                output_name: name,
+                duration: (end - start).max(0.0),
+                source_duration: (video.duration > 0.0).then_some(video.duration),
+                source_size: video.size,
+                source_bytes,
+                duplicate_in_batch: false,
+                exists_on_disk: false,
+                missing_source: false,
+            }],
+            dir: self.settings.clip_dir.clone(),
+            format: OutputFormat::Mp4,
+            quality,
+            scale: ScaleSize::Original,
+            rotation: self.editor.rotation,
+            watermark_enabled: mark.kind != Kind::None,
+            watermark_error,
+            intro_enabled,
+            intro_error,
+            free_bytes: free_disk_space(&self.settings.clip_dir),
+        };
+        let checklist = build_checklist(&plan);
+        let settings_summary = format!(
+            "{} • {} • {}",
+            OutputFormat::Mp4.label(),
+            quality.label(),
+            ScaleSize::Original.label()
+        );
+        self.checklist = Some(ChecklistModal {
+            origin: ChecklistOrigin::Editor,
+            checklist,
+            settings_summary,
+            output_dir: self.settings.clip_dir.display().to_string(),
+        });
+    }
+
+    pub fn start_editor_export(&mut self) {
+        if self.editor.export.is_some() {
+            return;
+        }
+        let (start, end) = match self.range() {
+            Ok(range) => range,
+            Err(e) => return self.fail(e),
+        };
+        let mark = self.settings.watermark.clone();
         if let Err(e) = mark.validate() {
             self.editor.section = Section::Watermark;
             return self.fail(e);
@@ -632,11 +715,18 @@ impl State {
                 })
             }
         };
+        let quality = if self.settings.exact {
+            Quality::Balanced
+        } else {
+            Quality::FastCopy
+        };
         let mut request = jobs::ClipRequest {
             stream: video.best.clone(),
             start,
             end,
-            exact: self.settings.exact,
+            format: OutputFormat::Mp4,
+            quality,
+            scale: ScaleSize::Original,
             rotation: self.editor.rotation,
             dir: self.settings.clip_dir.clone(),
             name,
