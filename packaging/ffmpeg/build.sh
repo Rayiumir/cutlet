@@ -66,9 +66,10 @@ mkdir -p "$out" "$deps"
 out="$(cd "$out" && pwd)"
 fetch
 
-# Only our own static libraries: nothing from the build machine may slip into the binaries.
+# Only our own static libraries take priority; system pkg-config files remain
+# available as a fallback (needed e.g. for zlib.pc on MSYS2 where zlib's
+# Makefile install does not generate one).
 export PKG_CONFIG_PATH="$deps/lib/pkgconfig"
-export PKG_CONFIG_LIBDIR="$deps/lib/pkgconfig"
 
 cross="${CROSS:-}"
 system="$(uname -s)"
@@ -144,6 +145,27 @@ if [ -n "$exe" ]; then
     INCLUDE_PATH="$deps/include" LIBRARY_PATH="$deps/lib" prefix="$deps"
 else
   (cd "$work/build/zlib" && ./configure --static --prefix="$deps" && make -j"$jobs" install)
+fi
+
+# zlib's make install does not produce a zlib.pc, but freetype2.pc declares
+# `Requires: zlib`. Generate one so pkg-config --exists freetype2 succeeds.
+if [ ! -f "$deps/lib/pkgconfig/zlib.pc" ]; then
+  mkdir -p "$deps/lib/pkgconfig"
+  cat >"$deps/lib/pkgconfig/zlib.pc" <<ZLIBPC
+prefix=$deps
+exec_prefix=\${prefix}
+libdir=\${exec_prefix}/lib
+includedir=\${prefix}/include
+
+Name: zlib
+Description: zlib compression library
+Version: 1.3.1
+URL: https://zlib.net
+Requires:
+Libs: -L\${libdir} -lz
+Libs.private:
+Cflags: -I\${includedir}
+ZLIBPC
 fi
 
 echo "== x264"
