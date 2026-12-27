@@ -22,7 +22,7 @@ packaging/ffmpeg/package.sh
 | Run it on | Needs |
 |-----------|-------|
 | Linux | Docker (builds in Ubuntu 22.04, so the programs also run on older systems) |
-| Windows | An MSYS2 MINGW64 shell with the tools listed in `packaging/ffmpeg/README.md` |
+| Windows | An MSYS2 UCRT64 shell with the tools listed in `packaging/ffmpeg/README.md` |
 | macOS | `brew install nasm meson ninja cmake pkg-config`; each kind of Mac builds its own |
 
 Build all four again whenever `packaging/ffmpeg/build.sh` changes. The programs are GPL: whoever

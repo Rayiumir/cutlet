@@ -7,7 +7,7 @@
 #
 # Needs: git, a C/C++ compiler, make, nasm, cmake, meson, ninja, pkg-config.
 # Linux also needs the ALSA and PulseAudio headers for sound (libasound2-dev libpulse-dev).
-# Windows: run inside an MSYS2 MINGW64 shell, or cross-compile from Linux with a MinGW
+# Windows: run inside an MSYS2 UCRT64 shell, or cross-compile from Linux with a MinGW
 # toolchain on PATH:  CROSS=x86_64-w64-mingw32- packaging/ffmpeg/build.sh OUTPUT_DIR
 #
 # The result is GPL-2.0-or-later, because it includes x264. See README.md in this folder.
@@ -62,8 +62,21 @@ if [ "${1:-}" = "--source" ]; then
 fi
 
 out="${1:?usage: build.sh OUTPUT_DIR}"
-mkdir -p "$out" "$deps"
+mkdir -p "$out" "$work"
 out="$(cd "$out" && pwd)"
+work="$(cd "$work" && pwd)"
+# FFmpeg configure and pkg-config split compiler flags on spaces.
+if [[ "$work" == *" "* ]] && command -v cygpath >/dev/null; then
+  work="$(cygpath -u "$(cygpath -ams "$work")")"
+fi
+if [[ "$work" == *" "* ]]; then
+  echo "FFMPEG_WORK must not contain spaces: $work" >&2
+  echo "Set FFMPEG_WORK to a path without spaces." >&2
+  exit 1
+fi
+src="$work/src"
+deps="$work/deps"
+mkdir -p "$deps"
 fetch
 
 # Only our own static libraries: nothing from the build machine may slip into the binaries.
@@ -99,7 +112,7 @@ case "$system" in
     threads="--enable-w32threads"
     ldflags="$ldflags -static"
     # LLVM toolchains bring libc++ instead of libstdc++.
-    if "${cross}g++" --version | grep -q clang; then cxx_lib="-lc++"; fi
+    case "$("${cross}g++" --version)" in *clang*) cxx_lib="-lc++" ;; esac
     ;;
   *)
     echo "unsupported system: $system" >&2
@@ -149,8 +162,8 @@ meson_lib() {
 echo "== zlib"
 rm -rf "$work/build/zlib" && mkdir -p "$work/build" && cp -r "$src/zlib" "$work/build/zlib"
 if [ -n "$exe" ]; then
-  make -C "$work/build/zlib" -f win32/Makefile.gcc PREFIX="$cross" -j"$jobs" libz.a
-  make -C "$work/build/zlib" -f win32/Makefile.gcc PREFIX="$cross" install BINARY_PATH="$deps/bin" \
+  make -C "$work/build/zlib" -f win32/Makefile.gcc PREFIX="$cross" SHARED_MODE=0 -j"$jobs" libz.a
+  make -C "$work/build/zlib" -f win32/Makefile.gcc PREFIX="$cross" SHARED_MODE=0 install BINARY_PATH="$deps/bin" \
     INCLUDE_PATH="$deps/include" LIBRARY_PATH="$deps/lib" prefix="$deps"
 else
   (cd "$work/build/zlib" && ./configure --static --prefix="$deps" && make -j"$jobs" install)
@@ -183,10 +196,18 @@ if [ -n "$exe" ]; then
   # Run the same header/symbol test before building the rest of the dependencies.
   echo "== checking static FreeType for Windows"
   pkg-config --print-errors --exists freetype2
-  ft_flags="$(pkg-config --static --cflags --libs freetype2)"
+  ft_flags="$(pkg-config --static --cflags --libs freetype2 | tr -d '\r')"
+  dump_ft_pc() {
+    for pc in "$deps/lib/pkgconfig/freetype2.pc" "$deps/lib/pkgconfig/zlib.pc"; do
+      [ -f "$pc" ] || continue
+      echo "--- $pc" >&2
+      cat "$pc" >&2
+    done
+  }
   case "$ft_flags" in
-    *-lbz2*|*-lbzip2*)
-      echo "FreeType unexpectedly requires system bzip2: $ft_flags" >&2
+    *-lbz2*|*-lbzip2*|*libbz2.*|*.dll.a*)
+      echo "FreeType unexpectedly links bzip2 or a DLL import library: $ft_flags" >&2
+      dump_ft_pc
       exit 1 ;;
   esac
   cat >"$work/build/check-ft.c" <<'C'
@@ -200,7 +221,11 @@ int main(void) {
 C
   # pkg-config emits a list of compiler arguments, as used by configure.
   read -r -a ft_args <<<"$ft_flags"
-  "${cross}gcc" -static "$work/build/check-ft.c" -o "$work/build/check-ft.exe" "${ft_args[@]}"
+  if ! "${cross}gcc" -static "$work/build/check-ft.c" -o "$work/build/check-ft.exe" "${ft_args[@]}"; then
+    echo "Static FreeType link test failed with flags: $ft_flags" >&2
+    dump_ft_pc
+    exit 1
+  fi
   if [ -z "$cross" ]; then "$work/build/check-ft.exe"; fi
 fi
 
@@ -306,6 +331,19 @@ cp "$src/zlib/LICENSE" "$licences/zlib.txt"
   echo "FFmpeg configure options:"
   printf '  %s\n' "${configure[@]}"
 } >"$out/NOTICE.txt"
+
+if [ -n "$exe" ] && command -v "${cross}objdump" >/dev/null; then
+  echo "== checking Windows DLL imports"
+  for name in ffmpeg ffprobe ffplay; do
+    dlls="$("${cross}objdump" -p "$out/$name$exe" | awk '/DLL Name:/{print $3}' | tr -d '\r')"
+    bad="$(printf '%s\n' "$dlls" | grep -iE '^(lib(gcc|stdc\+\+|winpthread|c\+\+|bz2|freetype|harfbuzz|fribidi|dav1d|x264|brotli|png|iconv|intl)|zlib1|sdl2|msys-)' || true)"
+    if [ -n "$bad" ]; then
+      echo "$name$exe unexpectedly imports non-system DLL(s):" >&2
+      printf '  %s\n' $bad >&2
+      exit 1
+    fi
+  done
+fi
 
 # A cross-built program can't run here.
 [ -n "$cross" ] || "$out/ffmpeg$exe" -hide_banner -version
