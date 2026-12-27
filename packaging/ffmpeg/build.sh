@@ -56,7 +56,7 @@ if [ "${1:-}" = "--source" ]; then
     [ -n "$name" ] || continue
     git -C "$src/$name" archive --prefix="$name/" HEAD | tar -x -C "$stage"
   done <<<"$SOURCES"
-  cp "$here/build.sh" "$here/glibc-compat.c" "$here/README.md" "$stage/"
+  cp "$here/build.sh" "$here/smoke.sh" "$here/glibc-compat.c" "$here/README.md" "$stage/"
   tar -cJf "$out" -C "$work/source" cutlet-ffmpeg-source
   exit 0
 fi
@@ -136,10 +136,11 @@ CROSSFILE
 fi
 
 meson_lib() {
-  local name="$1"
+  local name="$1" source_dir="$src/$1"
+  if [ "$name" = freetype ]; then source_dir="$work/build/freetype-src"; fi
   shift
   rm -rf "$work/build/$name"
-  "${meson[@]}" setup "$work/build/$name" "$src/$name" --prefix="$deps" --libdir=lib \
+  "${meson[@]}" setup "$work/build/$name" "$source_dir" --prefix="$deps" --libdir=lib \
     --buildtype=release --default-library=static --wrap-mode=nofallback \
     ${meson_cross[@]+"${meson_cross[@]}"} "$@"
   "${meson[@]}" install -C "$work/build/$name"
@@ -165,12 +166,43 @@ rm -rf "$work/build/x264" && mkdir -p "$work/build/x264"
 echo "== freetype"
 # FreeType searches for bzip2 even when told not to, and would then list it in freetype2.pc,
 # where FFmpeg can't resolve it. Make that search obey -Dbzip2=disabled.
+# Patch a fresh copy so repeated builds never dirty the pinned checkout.
+ft_src="$work/build/freetype-src"
+rm -rf "$ft_src"
+mkdir -p "$ft_src"
+git -C "$src/freetype" archive HEAD | tar -x -C "$ft_src"
 sed "s/dependency('bzip2', required: false)/dependency('bzip2', required: get_option('bzip2'))/" \
-  "$src/freetype/meson.build" >"$work/freetype-meson.build"
-cp "$work/freetype-meson.build" "$src/freetype/meson.build"
-grep -qF "dependency('bzip2', required: get_option('bzip2'))" "$src/freetype/meson.build"
+  "$ft_src/meson.build" >"$ft_src/meson.build.new"
+mv "$ft_src/meson.build.new" "$ft_src/meson.build"
+grep -qF "dependency('bzip2', required: get_option('bzip2'))" "$ft_src/meson.build"
 meson_lib freetype -Dharfbuzz=disabled -Dbrotli=disabled -Dbzip2=disabled -Dpng=disabled \
   -Dzlib=system -Dtests=disabled
+
+if [ -n "$exe" ]; then
+  # A successful Meson lookup doesn't prove FFmpeg can link the static archive.
+  # Run the same header/symbol test before building the rest of the dependencies.
+  echo "== checking static FreeType for Windows"
+  pkg-config --print-errors --exists freetype2
+  ft_flags="$(pkg-config --static --cflags --libs freetype2)"
+  case "$ft_flags" in
+    *-lbz2*|*-lbzip2*)
+      echo "FreeType unexpectedly requires system bzip2: $ft_flags" >&2
+      exit 1 ;;
+  esac
+  cat >"$work/build/check-ft.c" <<'C'
+#include <ft2build.h>
+#include FT_FREETYPE_H
+int main(void) {
+    FT_Library lib;
+    if (FT_Init_FreeType(&lib)) return 1;
+    return FT_Done_FreeType(lib);
+}
+C
+  # pkg-config emits a list of compiler arguments, as used by configure.
+  read -r -a ft_args <<<"$ft_flags"
+  "${cross}gcc" -static "$work/build/check-ft.c" -o "$work/build/check-ft.exe" "${ft_args[@]}"
+  if [ -z "$cross" ]; then "$work/build/check-ft.exe"; fi
+fi
 
 echo "== fribidi"
 meson_lib fribidi -Ddocs=false -Dtests=false -Dbin=false
@@ -227,7 +259,8 @@ configure=(
 
 echo "== ffmpeg"
 rm -rf "$work/build/ffmpeg" && mkdir -p "$work/build/ffmpeg"
-(cd "$work/build/ffmpeg" &&
+(
+  cd "$work/build/ffmpeg" || exit 1
   "$src/ffmpeg/configure" --prefix="$work/install" "${configure[@]}" \
     ${ffmpeg_cross[@]+"${ffmpeg_cross[@]}"} \
     --pkg-config-flags=--static --extra-cflags="-I$deps/include" --extra-ldflags="$ldflags" \

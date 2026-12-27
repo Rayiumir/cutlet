@@ -1,5 +1,4 @@
-# Builds the FFmpeg packages for every system. The release workflow calls it; run it by hand
-# (Actions > FFmpeg packages > Run workflow) to get the packages without making a release.
+# Run from Actions > FFmpeg packages to build and test without publishing a release.
 name: FFmpeg packages
 
 on:
@@ -59,8 +58,28 @@ jobs:
         if: matrix.name == 'windows' && steps.cache.outputs.cache-hit != 'true'
         shell: msys2 {0}
         run: |
+          set -euo pipefail
           bash packaging/ffmpeg/build.sh ffmpeg-out
           tar -czf ffmpeg-windows.tar.gz -C ffmpeg-out .
+
+      - name: Test Windows binaries outside MSYS2
+        if: matrix.name == 'windows'
+        shell: bash
+        run: |
+          mkdir -p smoke-bin
+          tar -xzf ffmpeg-windows.tar.gz -C smoke-bin
+          bash packaging/ffmpeg/smoke.sh smoke-bin "$(cygpath -u "$WINDIR")/Fonts/arial.ttf"
+
+      - name: Preserve Windows configure diagnostics
+        if: failure() && matrix.name == 'windows'
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-ffmpeg-diagnostics
+          path: |
+            ffmpeg-build/build/ffmpeg/ffbuild/config.log
+            ffmpeg-build/build/freetype/meson-logs/meson-log.txt
+            ffmpeg-build/deps/lib/pkgconfig/freetype2.pc
+          if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v7
         with:

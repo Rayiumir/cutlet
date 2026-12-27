@@ -45,3 +45,17 @@ H.264 and AAC are also covered by patents in some countries. The licences above 
 copyright only; ask a lawyer if that matters for how you distribute Cutlet.
 
 To update a library, change its commit and release name in `build.sh`.
+
+## Windows verification
+
+The build performs a static MinGW link against FreeType before building HarfBuzz.
+Keep the dependency directory isolated. If the check fails, inspect
+`ffmpeg-build/deps/lib/pkgconfig/freetype2.pc`. It should require zlib without bzip2.
+
+The manual **FFmpeg packages** workflow extracts the Windows archive and runs all three
+programs from Git Bash, including a one-frame drawtext, encode and decode test. To repeat
+it on Windows from Git Bash with the binaries in `ffmpeg-out`:
+
+```sh
+bash packaging/ffmpeg/smoke.sh ffmpeg-out "$(cygpath -u "$WINDIR")/Fonts/arial.ttf"
+```
