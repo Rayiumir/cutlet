@@ -45,6 +45,7 @@ impl Form {
             appearance: current.appearance,
             dark_mode: current.dark_mode,
             watermark: current.watermark.clone(),
+            presets: current.presets.clone(),
             remind_after: current.remind_after,
         })
     }

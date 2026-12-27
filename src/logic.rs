@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::preset::{OutputFormat, Quality, ScaleSize};
 use crate::watermark::Overlay;
 
 /// seconds -> `HH:MM:SS`
@@ -100,12 +101,19 @@ pub fn sanitize_name(name: &str) -> String {
 }
 
 /// Never overwrites an existing file.
+#[cfg(test)]
+#[allow(dead_code)]
 pub fn unique_path(dir: &Path, name: &str) -> PathBuf {
+    unique_path_with_ext(dir, name, "mp4")
+}
+
+/// Never overwrites an existing file, using the given container extension.
+pub fn unique_path_with_ext(dir: &Path, name: &str, ext: &str) -> PathBuf {
     let base = sanitize_name(name);
-    let mut path = dir.join(format!("{base}.mp4"));
+    let mut path = dir.join(format!("{base}.{ext}"));
     let mut n = 2;
     while path.exists() {
-        path = dir.join(format!("{base} ({n}).mp4"));
+        path = dir.join(format!("{base} ({n}).{ext}"));
         n += 1;
     }
     path
@@ -206,11 +214,12 @@ pub fn fit_filter((width, height): (u32, u32)) -> String {
     )
 }
 
-/// Builds the ffmpeg arguments for one clip.
+/// Builds the ffmpeg arguments for one clip using default MP4 output.
 ///
 /// Inputs: the video is input 0, then the watermark (raw RGBA) if any, then the intro image
 /// if any. The filter graph rotates the picture, adds the watermark, then the intro image.
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn clip_args(
     stream: &Stream,
     start: f64,
@@ -221,9 +230,47 @@ pub fn clip_args(
     intro: Option<&Intro>,
     out: &Path,
 ) -> Vec<String> {
+    let quality = if exact {
+        Quality::Balanced
+    } else {
+        Quality::FastCopy
+    };
+    clip_args_with_options(
+        stream,
+        start,
+        end,
+        OutputFormat::Mp4,
+        quality,
+        ScaleSize::Original,
+        rotation,
+        watermark,
+        intro,
+        out,
+    )
+}
+
+/// Builds the ffmpeg arguments for one clip with explicit container, quality, and scaling.
+#[allow(clippy::too_many_arguments)]
+pub fn clip_args_with_options(
+    stream: &Stream,
+    start: f64,
+    end: f64,
+    format: OutputFormat,
+    quality: Quality,
+    scale: ScaleSize,
+    rotation: Rotation,
+    watermark: Option<&Overlay>,
+    intro: Option<&Intro>,
+    out: &Path,
+) -> Vec<String> {
     // Anything that touches the picture requires re-encoding.
-    let filter = build_filter(rotation, watermark, intro);
-    let exact = exact || !filter.is_empty();
+    let filter = build_filter(rotation, scale, watermark, intro);
+    let reencode = !quality.is_copy() || !filter.is_empty();
+    let effective_quality = if reencode && quality.is_copy() {
+        Quality::Balanced
+    } else {
+        quality
+    };
     let mut args: Vec<String> = ["-hide_banner", "-loglevel", "error", "-nostdin", "-y"]
         .map(String::from)
         .to_vec();
@@ -247,20 +294,18 @@ pub fn clip_args(
     };
     args.extend(["-map", video, "-map", "0:a:0?"].map(String::from));
     args.extend(["-t".into(), format!("{:.3}", end - start)]);
-    let codec: &[&str] = if exact {
-        &[
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-b:a", "160k",
-        ]
-    } else {
-        &["-c", "copy"]
-    };
-    args.extend(codec.iter().map(|s| s.to_string()));
+    args.extend(
+        effective_quality
+            .encode_args()
+            .iter()
+            .map(|s| s.to_string()),
+    );
     args.extend(
         [
             "-movflags",
             "+faststart",
             "-f",
-            "mp4",
+            format.muxer(),
             "-progress",
             "pipe:1",
             "-nostats",
@@ -286,14 +331,23 @@ fn overlay_input_args(size: (u32, u32)) -> Vec<String> {
     .to_vec()
 }
 
-/// The filter graph: rotation, then watermark, then the intro image at the start.
+/// The filter graph: rotation, then scaling, then watermark, then the intro image at the start.
 /// Empty when nothing touches the picture.
-fn build_filter(rotation: Rotation, watermark: Option<&Overlay>, intro: Option<&Intro>) -> String {
+fn build_filter(
+    rotation: Rotation,
+    scale: ScaleSize,
+    watermark: Option<&Overlay>,
+    intro: Option<&Intro>,
+) -> String {
     let mut steps = Vec::new();
     let mut label = "0:v:0";
     if let Some(rotate) = rotation.filter() {
         steps.push(format!("[{label}]{rotate}[rotated]"));
         label = "rotated";
+    }
+    if let Some(scale_filter) = scale.filter() {
+        steps.push(format!("[{label}]{scale_filter}[scaled]"));
+        label = "scaled";
     }
     if let Some(overlay) = watermark {
         // Quoted: a moving watermark's expressions contain commas.

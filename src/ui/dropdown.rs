@@ -6,10 +6,12 @@ use rune::{Align, Direction, El, Side, col, el, icon, row, text};
 use crate::i18n::Lang;
 use crate::icons;
 use crate::logic::Rotation;
+use crate::preset::{OutputFormat, Quality, ScaleSize};
 use crate::settings::Appearance;
 use crate::watermark::{Kind, OPACITIES, Position, Size};
 
 use super::State;
+use super::batch;
 
 /// Each app menu; the options, current value and effect of choosing are all here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,6 +24,11 @@ pub enum Menu {
     WatermarkInterval,
     Rotation,
     Appearance,
+    BatchPreset,
+    BatchFormat,
+    BatchQuality,
+    BatchSize,
+    BatchRotation,
 }
 
 impl Menu {
@@ -35,17 +42,27 @@ impl Menu {
             Menu::WatermarkInterval => "menu-wm-interval",
             Menu::Rotation => "menu-rotation",
             Menu::Appearance => "menu-appearance",
+            Menu::BatchPreset => "menu-batch-preset",
+            Menu::BatchFormat => "menu-batch-format",
+            Menu::BatchQuality => "menu-batch-quality",
+            Menu::BatchSize => "menu-batch-size",
+            Menu::BatchRotation => "menu-batch-rotation",
         }
     }
 
     fn width(self) -> f32 {
         match self {
             Menu::Language => 688.0,
+            Menu::BatchPreset
+            | Menu::BatchFormat
+            | Menu::BatchQuality
+            | Menu::BatchSize
+            | Menu::BatchRotation => 268.0,
             _ => 248.0,
         }
     }
 
-    fn options(self) -> Vec<String> {
+    fn options(self, s: &State) -> Vec<String> {
         let owned = |list: &[&str]| list.iter().map(|s| s.to_string()).collect();
         match self {
             Menu::Language => Lang::all().map(|l| l.name().to_owned()).collect(),
@@ -76,7 +93,7 @@ impl Menu {
                 tr!("watermark.interval_30_seconds"),
                 tr!("watermark.interval_60_seconds"),
             ]),
-            Menu::Rotation => owned(&[
+            Menu::Rotation | Menu::BatchRotation => owned(&[
                 tr!("rotation.none"),
                 tr!("rotation.clockwise_90"),
                 tr!("rotation.counter_clockwise_90"),
@@ -87,6 +104,19 @@ impl Menu {
                 tr!("settings_tab.appearance_light"),
                 tr!("settings_tab.appearance_dark"),
             ]),
+            Menu::BatchPreset => batch::all_presets(s).into_iter().map(|p| p.name).collect(),
+            Menu::BatchFormat => OutputFormat::ALL
+                .into_iter()
+                .map(|f| f.label().to_owned())
+                .collect(),
+            Menu::BatchQuality => Quality::ALL
+                .into_iter()
+                .map(|q| q.label().to_owned())
+                .collect(),
+            Menu::BatchSize => ScaleSize::ALL
+                .into_iter()
+                .map(|sz| sz.label().to_owned())
+                .collect(),
         }
     }
 
@@ -118,6 +148,13 @@ impl Menu {
             Menu::Appearance => Appearance::ALL
                 .iter()
                 .position(|a| *a == s.settings.appearance),
+            Menu::BatchPreset => batch::all_presets(s)
+                .iter()
+                .position(|p| p.id == s.batch.selected_preset_id),
+            Menu::BatchFormat => OutputFormat::ALL.iter().position(|f| *f == s.batch.format),
+            Menu::BatchQuality => Quality::ALL.iter().position(|q| *q == s.batch.quality),
+            Menu::BatchSize => ScaleSize::ALL.iter().position(|sz| *sz == s.batch.scale),
+            Menu::BatchRotation => Rotation::ALL.iter().position(|r| *r == s.batch.rotation),
         };
         found.unwrap_or(0)
     }
@@ -157,6 +194,26 @@ impl Menu {
                 s.save_settings();
                 save_watermark = false;
             }
+            Menu::BatchPreset => {
+                s.select_batch_preset(index);
+                return;
+            }
+            Menu::BatchFormat => {
+                s.batch.format = OutputFormat::ALL[index];
+                return;
+            }
+            Menu::BatchQuality => {
+                s.batch.quality = Quality::ALL[index];
+                return;
+            }
+            Menu::BatchSize => {
+                s.batch.scale = ScaleSize::ALL[index];
+                return;
+            }
+            Menu::BatchRotation => {
+                s.batch.rotation = Rotation::ALL[index];
+                return;
+            }
         }
         if save_watermark {
             s.watermark_changed();
@@ -167,7 +224,7 @@ impl Menu {
 /// The closed-menu button: the current value and an arrow.
 pub fn trigger(s: &State, menu: Menu) -> El {
     let t = tok::theme(s.settings.dark_mode);
-    let current = menu.options().swap_remove(menu.selected(s));
+    let current = menu.options(s).swap_remove(menu.selected(s));
     row()
         .key(menu.key())
         .role("button")
@@ -210,7 +267,7 @@ pub fn overlay(s: &State) -> Option<El> {
         // The window background is opaque, so the list covers the content beneath it.
         .fill(t.bg)
         .border(1.0, t.separator);
-    for (index, option) in menu.options().into_iter().enumerate() {
+    for (index, option) in menu.options(s).into_iter().enumerate() {
         let mark = match index == selected {
             true => icon(&icons::CHECK, 16.0).color(t.text),
             false => el().size(16.0, 16.0),

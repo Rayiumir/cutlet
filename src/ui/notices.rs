@@ -91,7 +91,7 @@ impl State {
     }
 
     fn start_update(&mut self) {
-        let busy = self.editor.is_exporting();
+        let busy = self.editor.is_exporting() || self.batch.is_exporting();
         let (Some(update), Some(handle)) = (&mut self.update, self.handle.clone()) else {
             return;
         };

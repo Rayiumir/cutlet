@@ -6,11 +6,13 @@
 #[macro_use]
 mod i18n;
 
+mod checklist;
 mod ffmpeg_setup;
 mod icons;
 mod jobs;
 mod logic;
 mod playback;
+mod preset;
 mod settings;
 mod ui;
 mod update;

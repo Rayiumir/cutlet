@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::logic::{self, Stream, Video};
+use crate::preset::{OutputFormat, Quality, ScaleSize};
 use crate::settings;
 use crate::watermark::Overlay;
 
@@ -212,11 +213,26 @@ fn dimensions(path: &str) -> Option<(u32, u32)> {
     Some(if sideways { (size.1, size.0) } else { size })
 }
 
+/// Probed local video metadata including on-disk size in bytes.
+pub struct ProbedFile {
+    pub video: Video,
+    pub file_size: Option<u64>,
+}
+
+/// Reads duration, displayed dimensions, and file size for a local video.
+pub fn probe_file(path: &Path) -> Result<ProbedFile, String> {
+    let file_size = std::fs::metadata(path).ok().map(|m| m.len());
+    let video = open_local(path)?;
+    Ok(ProbedFile { video, file_size })
+}
+
 pub struct ClipRequest {
     pub stream: Stream,
     pub start: f64,
     pub end: f64,
-    pub exact: bool,
+    pub format: OutputFormat,
+    pub quality: Quality,
+    pub scale: ScaleSize,
     pub rotation: crate::logic::Rotation,
     pub dir: PathBuf,
     pub name: String,
@@ -233,8 +249,9 @@ pub fn export(
 ) -> Result<PathBuf, String> {
     std::fs::create_dir_all(&req.dir)
         .map_err(|e| trf!("jobs.could_not_create_the_folder", e = e))?;
-    let target = logic::unique_path(&req.dir, &req.name);
-    let part = target.with_extension("mp4.part");
+    let ext = req.format.extension();
+    let target = logic::unique_path_with_ext(&req.dir, &req.name, ext);
+    let part = target.with_extension(format!("{ext}.part"));
     let result = run_ffmpeg(req, &part, cancel, &mut progress);
     match result {
         Ok(()) => {
@@ -257,11 +274,13 @@ fn run_ffmpeg(
     let bin = tool("FFMPEG", "ffmpeg");
     let mut child = Command::new(&bin)
         .args(["-rw_timeout", "30000000"])
-        .args(logic::clip_args(
+        .args(logic::clip_args_with_options(
             &req.stream,
             req.start,
             req.end,
-            req.exact,
+            req.format,
+            req.quality,
+            req.scale,
             req.rotation,
             req.watermark.as_ref(),
             req.intro.as_ref(),
@@ -349,7 +368,13 @@ mod tests {
                 stream: stream.clone(),
                 start: 4.0,
                 end: 10.0,
-                exact,
+                format: OutputFormat::Mp4,
+                quality: if exact {
+                    Quality::Balanced
+                } else {
+                    Quality::FastCopy
+                },
+                scale: ScaleSize::Original,
                 rotation: crate::logic::Rotation::None,
                 dir: dir.clone(),
                 name: "کلیپ تست".into(),
@@ -425,7 +450,9 @@ mod tests {
                     stream: video.best.clone(),
                     start: 1.0,
                     end: 3.0,
-                    exact: false,
+                    format: OutputFormat::Mp4,
+                    quality: Quality::FastCopy,
+                    scale: ScaleSize::Original,
                     rotation: crate::logic::Rotation::None,
                     dir: dir.join("out"),
                     name: format!("{name}-{kind}"),
