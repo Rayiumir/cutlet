@@ -424,7 +424,7 @@ fi
 # A cross-built program can't run here; verify its architecture instead.
 if [ "$cross_darwin" = true ]; then
   for name in ffmpeg ffprobe ffplay; do
-    lipo -verify_arch arm64 "$out/$name"
+    lipo "$out/$name" -verify_arch arm64
   done
 elif [ -z "$cross" ]; then
   "$out/ffmpeg$exe" -hide_banner -version

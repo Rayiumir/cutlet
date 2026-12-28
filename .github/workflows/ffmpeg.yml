@@ -104,7 +104,7 @@ jobs:
             mkdir -p "verify-$arch"
             tar -xzf "ffmpeg-macos-$arch.tar.gz" -C "verify-$arch"
             for tool in ffmpeg ffprobe ffplay; do
-              lipo -verify_arch "$arch" "verify-$arch/$tool"
+              lipo "verify-$arch/$tool" -verify_arch "$arch"
             done
           done
 
