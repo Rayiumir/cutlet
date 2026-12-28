@@ -117,6 +117,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
+          name: ffmpeg-${{ matrix.name }}.tar.gz
           path: ffmpeg-${{ matrix.name }}.tar.gz
           archive: false
           if-no-files-found: error
@@ -129,6 +130,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: matrix.name == 'linux'
         with:
+          name: cutlet-ffmpeg-source.tar.xz
           path: dist/cutlet-ffmpeg-source.tar.xz
           archive: false
           if-no-files-found: error
