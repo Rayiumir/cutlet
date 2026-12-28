@@ -18,7 +18,7 @@ jobs:
         include:
           - { name: linux, os: ubuntu-22.04 }
           - { name: windows, os: windows-latest }
-          - { name: macos-arm64, os: macos-latest }
+          - { name: macos-arm64, os: macos-15-intel }
           - { name: macos-x86_64, os: macos-15-intel }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -45,32 +45,28 @@ jobs:
         if: startsWith(matrix.name, 'macos') && steps.cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
-          if [ "${{ matrix.name }}" = "macos-arm64" ]; then
-            HOMEBREW_NO_AUTO_UPDATE=1 brew install nasm meson ninja pkg-config
-          else
-            # Homebrew dropped Intel x86_64 bottle support in September 2026;
-            # install meson/ninja via pip and only fetch missing native tools.
-            missing=""
-            for tool in nasm pkg-config; do
-              command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
-            done
-            if [ -n "$missing" ]; then
-              if command -v port >/dev/null 2>&1; then
-                sudo port install ${missing//pkg-config/pkgconfig}
-              else
-                HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 brew install $missing || true
-                for tool in $missing; do
-                  brew link --overwrite "$tool" || true
-                done
-              fi
-              for tool in nasm pkg-config; do
-                command -v "$tool" >/dev/null 2>&1 || { echo "Missing required tool: $tool" >&2; exit 1; }
+          # Homebrew dropped Intel x86_64 bottle support in September 2026;
+          # install meson/ninja via pip and only fetch missing native tools.
+          missing=""
+          for tool in nasm pkg-config; do
+            command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
+          done
+          if [ -n "$missing" ]; then
+            if command -v port >/dev/null 2>&1; then
+              sudo port install ${missing//pkg-config/pkgconfig}
+            else
+              HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 brew install $missing || true
+              for tool in $missing; do
+                brew link --overwrite "$tool" || true
               done
             fi
-            if ! command -v meson >/dev/null 2>&1 || ! command -v ninja >/dev/null 2>&1; then
-              python3 -m pip install --user --break-system-packages --upgrade meson==1.7.0 ninja
-              echo "$(python3 -m site --user-base)/bin" >> "$GITHUB_PATH"
-            fi
+            for tool in nasm pkg-config; do
+              command -v "$tool" >/dev/null 2>&1 || { echo "Missing required tool: $tool" >&2; exit 1; }
+            done
+          fi
+          if ! command -v meson >/dev/null 2>&1 || ! command -v ninja >/dev/null 2>&1; then
+            python3 -m pip install --user --break-system-packages --upgrade meson==1.7.0 ninja
+            echo "$(python3 -m site --user-base)/bin" >> "$GITHUB_PATH"
           fi
 
       - name: Set up MSYS2 (Windows)
@@ -86,9 +82,20 @@ jobs:
 
       - name: Build (Linux, macOS)
         if: matrix.name != 'windows' && steps.cache.outputs.cache-hit != 'true'
+        env:
+          FFMPEG_TARGET_ARCH: ${{ matrix.name == 'macos-arm64' && 'arm64' || 'native' }}
         run: |
           bash packaging/ffmpeg/build.sh ffmpeg-out
           tar -czf "ffmpeg-${{ matrix.name }}.tar.gz" -C ffmpeg-out .
+
+      - name: Verify macOS ARM64 binaries
+        if: matrix.name == 'macos-arm64'
+        run: |
+          mkdir -p verify-arm64
+          tar -xzf ffmpeg-macos-arm64.tar.gz -C verify-arm64
+          for tool in ffmpeg ffprobe ffplay; do
+            lipo -verify_arch arm64 "verify-arm64/$tool"
+          done
 
       - name: Build (Windows)
         if: matrix.name == 'windows' && steps.cache.outputs.cache-hit != 'true'

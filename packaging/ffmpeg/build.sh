@@ -5,6 +5,7 @@
 #   packaging/ffmpeg/build.sh OUTPUT_DIR            build the binaries for this machine
 #   packaging/ffmpeg/build.sh --source FILE.tar.xz  pack the corresponding source (GPL)
 #
+# On macOS, set FFMPEG_TARGET_ARCH=arm64 to cross-compile Apple Silicon binaries.
 # Needs: git, a C/C++ compiler, make, nasm, cmake, meson, ninja, pkg-config.
 # Linux also needs the ALSA and PulseAudio headers for sound (libasound2-dev libpulse-dev).
 # Windows: run inside an MSYS2 UCRT64 shell, or cross-compile from Linux with a MinGW
@@ -80,6 +81,7 @@ mkdir -p "$deps"
 fetch
 
 cross="${CROSS:-}"
+target_arch="${FFMPEG_TARGET_ARCH:-native}"
 system="$(uname -s)"
 [ -z "$cross" ] || system=MINGW-cross
 exe=""
@@ -87,8 +89,13 @@ threads="--enable-pthreads"
 cxx_lib="-lstdc++"
 ldflags="-L$deps/lib"
 compat=""
+cross_darwin=false
 case "$system" in
   Linux)
+    if [ "$target_arch" != native ]; then
+      echo "FFMPEG_TARGET_ARCH is only supported on macOS." >&2
+      exit 1
+    fi
     # SDL needs the system's own pkg-config files to find the sound headers.
     # Built on a newer distribution, keep the programs able to run on older ones.
     glibc="$(getconf GNU_LIBC_VERSION | cut -d' ' -f2)"
@@ -102,8 +109,34 @@ case "$system" in
   Darwin)
     cxx_lib="-lc++"
     export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
+    case "$target_arch" in
+      native) ;;
+      arm64)
+        if [ "$(uname -m)" != arm64 ]; then
+          sdk="$(xcrun --sdk macosx --show-sdk-path)"
+          clang="$(xcrun --sdk macosx --find clang)"
+          clangxx="$(xcrun --sdk macosx --find clang++)"
+          target_flags="-arch arm64 -isysroot $sdk -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
+          export CC="$clang" CXX="$clangxx"
+          export AR="$(xcrun --sdk macosx --find ar)"
+          export RANLIB="$(xcrun --sdk macosx --find ranlib)"
+          export CFLAGS="${CFLAGS:-} $target_flags"
+          export CXXFLAGS="${CXXFLAGS:-} $target_flags"
+          export LDFLAGS="${LDFLAGS:-} $target_flags"
+          cross_darwin=true
+        fi
+        ;;
+      *)
+        echo "unsupported macOS target architecture: $target_arch" >&2
+        exit 1
+        ;;
+    esac
     ;;
   MINGW* | MSYS*)
+    if [ "$target_arch" != native ]; then
+      echo "FFMPEG_TARGET_ARCH is only supported on macOS." >&2
+      exit 1
+    fi
     exe=".exe"
     threads="--enable-w32threads"
     ldflags="$ldflags -static"
@@ -128,7 +161,41 @@ meson_cross=()
 cmake_cross=()
 x264_cross=()
 ffmpeg_cross=()
-if [ -n "$cross" ]; then
+ffmpeg_extra_cflags="-I$deps/include"
+ffmpeg_extra_ldflags="$ldflags"
+if [ "$cross_darwin" = true ]; then
+  cat >"$work/meson-cross.ini" <<CROSSFILE
+[binaries]
+c = ['xcrun', '--sdk', 'macosx', 'clang']
+cpp = ['xcrun', '--sdk', 'macosx', 'clang++']
+ar = 'ar'
+strip = 'strip'
+pkg-config = 'pkg-config'
+
+[host_machine]
+system = 'darwin'
+cpu_family = 'aarch64'
+cpu = 'aarch64'
+endian = 'little'
+
+[properties]
+sys_root = '$sdk'
+needs_exe_wrapper = true
+
+[built-in options]
+c_args = ['-arch', 'arm64', '-isysroot', '$sdk', '-mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET']
+cpp_args = ['-arch', 'arm64', '-isysroot', '$sdk', '-mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET']
+c_link_args = ['-arch', 'arm64', '-isysroot', '$sdk', '-mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET']
+cpp_link_args = ['-arch', 'arm64', '-isysroot', '$sdk', '-mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET']
+CROSSFILE
+  meson_cross=(--cross-file "$work/meson-cross.ini")
+  cmake_cross=("-DCMAKE_OSX_ARCHITECTURES=arm64" "-DCMAKE_OSX_SYSROOT=$sdk"
+    "-DCMAKE_OSX_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET")
+  x264_cross=(--host=aarch64-apple-darwin)
+  ffmpeg_cross=(--enable-cross-compile --target-os=darwin --arch=aarch64 --sysroot="$sdk" --cc="$CC")
+  ffmpeg_extra_cflags="-arch arm64 -isysroot $sdk -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET $ffmpeg_extra_cflags"
+  ffmpeg_extra_ldflags="-arch arm64 -isysroot $sdk -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET $ffmpeg_extra_ldflags"
+elif [ -n "$cross" ]; then
   mkdir -p "$work"
   cat >"$work/meson-cross.ini" <<CROSSFILE
 [binaries]
@@ -298,7 +365,7 @@ rm -rf "$work/build/ffmpeg" && mkdir -p "$work/build/ffmpeg"
   cd "$work/build/ffmpeg" || exit 1
   "$src/ffmpeg/configure" --prefix="$work/install" "${configure[@]}" \
     ${ffmpeg_cross[@]+"${ffmpeg_cross[@]}"} \
-    --pkg-config-flags=--static --extra-cflags="-I$deps/include" --extra-ldflags="$ldflags" \
+    --pkg-config-flags=--static --extra-cflags="$ffmpeg_extra_cflags" --extra-ldflags="$ffmpeg_extra_ldflags" \
     --extra-libs="${compat:+$compat -lm} $cxx_lib" || {
     # configure only says what failed; the reason is in its log, which CI would lose.
     tail -n 60 ffbuild/config.log >&2
@@ -355,5 +422,11 @@ if [ -n "$exe" ] && command -v "${cross}objdump" >/dev/null; then
   done
 fi
 
-# A cross-built program can't run here.
-[ -n "$cross" ] || "$out/ffmpeg$exe" -hide_banner -version
+# A cross-built program can't run here; verify its architecture instead.
+if [ "$cross_darwin" = true ]; then
+  for name in ffmpeg ffprobe ffplay; do
+    lipo -verify_arch arm64 "$out/$name"
+  done
+elif [ -z "$cross" ]; then
+  "$out/ffmpeg$exe" -hide_banner -version
+fi
