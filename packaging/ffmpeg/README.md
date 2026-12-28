@@ -8,6 +8,9 @@ packaging/ffmpeg/build.sh packaging/ffmpeg/out
 
 Tools needed: git, a C/C++ compiler, make, nasm, cmake, meson, ninja and pkg-config.
 On Linux also `libasound2-dev` and `libpulse-dev` for sound. On Windows use an MSYS2 UCRT64 shell.
+The macOS package workflow builds both architectures on Intel macOS; it cross-compiles Apple Silicon
+with the Xcode SDK and checks that the resulting binaries contain the `arm64` architecture.
+To do the same locally on macOS, set `FFMPEG_TARGET_ARCH=arm64` when invoking `build.sh`.
 
 ## What is in it
 
