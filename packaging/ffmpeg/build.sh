@@ -179,7 +179,6 @@ cpu = 'aarch64'
 endian = 'little'
 
 [properties]
-sys_root = '$sdk'
 needs_exe_wrapper = true
 
 [built-in options]
