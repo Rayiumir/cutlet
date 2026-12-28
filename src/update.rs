@@ -250,7 +250,7 @@ fn install_dmg(file: &Path) -> Result<PathBuf, String> {
     let app = Path::new(mount).join("Cutlet.app");
     if !app.is_dir() {
         let _ = Command::new("hdiutil").args(["detach", mount]).status();
-        return Err(tr!("update.dmg_missing_app"));
+        return Err(tr!("update.dmg_missing_app").to_string());
     }
     let dest = Path::new("/Applications").join("Cutlet.app");
     let _ = std::fs::remove_dir_all(&dest);
