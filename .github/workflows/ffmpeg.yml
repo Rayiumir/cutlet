@@ -24,6 +24,9 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
+        env: # Give up on a stalled download so checkout can retry it.
+          GIT_HTTP_LOW_SPEED_LIMIT: 1000
+          GIT_HTTP_LOW_SPEED_TIME: 30
 
       - uses: actions/cache@v4
         id: cache
