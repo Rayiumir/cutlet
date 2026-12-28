@@ -79,16 +79,6 @@ jobs:
             echo "Version is still $current. Skipping."
           fi
 
-      - name: Check the committed FFmpeg packages
-        if: steps.version.outputs.should_release == 'true'
-        run: |
-          missing=0
-          for name in linux-x86_64 windows-x86_64 macos-arm64 macos-x86_64; do
-            file="ffmpeg/cutlet-ffmpeg-$name.tar.gz"
-            [ -f "$file" ] || { echo "::error::$file is missing. Build it with packaging/ffmpeg/package.sh and commit it."; missing=1; }
-          done
-          exit "$missing"
-
   linux:
     name: Build Linux (deb)
     needs: check-version
@@ -113,10 +103,15 @@ jobs:
       - name: Build release binary
         run: cargo build --locked --release --bin cutlet
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: ffmpeg-linux.tar.gz
+          path: ffmpeg-package
+
       - name: Unpack FFmpeg
         run: |
           mkdir -p packaging/ffmpeg/out
-          tar -xzf ffmpeg/cutlet-ffmpeg-linux-x86_64.tar.gz -C packaging/ffmpeg/out
+          tar -xzf ffmpeg-package/ffmpeg-linux.tar.gz -C packaging/ffmpeg/out
 
       - name: Package deb
         run: |
@@ -151,11 +146,16 @@ jobs:
           mkdir -p dist
           cp target/release/cutlet.exe dist/cutlet-windows-x86_64.exe
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: ffmpeg-windows.tar.gz
+          path: ffmpeg-package
+
       - name: Unpack FFmpeg
         shell: bash
         run: |
           mkdir -p packaging/ffmpeg/out
-          tar -xzf ffmpeg/cutlet-ffmpeg-windows-x86_64.tar.gz -C packaging/ffmpeg/out
+          tar -xzf ffmpeg-package/ffmpeg-windows.tar.gz -C packaging/ffmpeg/out
 
       - name: Build the installer
         shell: pwsh
@@ -196,6 +196,12 @@ jobs:
           target: aarch64-apple-darwin,x86_64-apple-darwin
           rustflags: ""
 
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: ffmpeg-macos-*.tar.gz
+          path: ffmpeg/packages
+          merge-multiple: true
+
       - name: Build release binaries
         run: |
           cargo build --locked --release --bin cutlet --target aarch64-apple-darwin
@@ -205,7 +211,7 @@ jobs:
         run: |
           for arch in arm64 x86_64; do
             mkdir -p "ffmpeg/$arch"
-            tar -xzf "ffmpeg/cutlet-ffmpeg-macos-$arch.tar.gz" -C "ffmpeg/$arch"
+            tar -xzf "ffmpeg/packages/ffmpeg-macos-$arch.tar.gz" -C "ffmpeg/$arch"
           done
 
       - name: Create app bundle
@@ -289,7 +295,10 @@ jobs:
       - name: Add the FFmpeg packages and source
         run: |
           mkdir -p dist
-          cp repo/ffmpeg/cutlet-ffmpeg-*.tar.gz dist/
+          cp dist/ffmpeg-linux.tar.gz dist/cutlet-ffmpeg-linux-x86_64.tar.gz
+          cp dist/ffmpeg-windows.tar.gz dist/cutlet-ffmpeg-windows-x86_64.tar.gz
+          cp dist/ffmpeg-macos-arm64.tar.gz dist/cutlet-ffmpeg-macos-arm64.tar.gz
+          cp dist/ffmpeg-macos-x86_64.tar.gz dist/cutlet-ffmpeg-macos-x86_64.tar.gz
           bash repo/packaging/ffmpeg/build.sh --source "$PWD/dist/cutlet-ffmpeg-source.tar.xz"
 
       - name: List files
