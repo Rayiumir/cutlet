@@ -10,15 +10,21 @@ pub enum OutputFormat {
     #[default]
     Mp4,
     Mov,
+    Mkv,
+    Webm,
+    Avi,
 }
 
 impl OutputFormat {
-    pub const ALL: [OutputFormat; 2] = [OutputFormat::Mp4, OutputFormat::Mov];
+    pub const ALL: [OutputFormat; 5] = [OutputFormat::Mp4, OutputFormat::Mov, OutputFormat::Mkv, OutputFormat::Webm, OutputFormat::Avi];
 
     pub fn id(self) -> &'static str {
         match self {
             OutputFormat::Mp4 => "mp4",
             OutputFormat::Mov => "mov",
+            OutputFormat::Mkv => "mkv",
+            OutputFormat::Webm => "webm",
+            OutputFormat::Avi => "avi",
         }
     }
 
@@ -31,13 +37,19 @@ impl OutputFormat {
     }
 
     pub fn muxer(self) -> &'static str {
-        self.id()
+        match self {
+            OutputFormat::Mkv => "matroska",
+            _ => self.id(),
+        }
     }
 
     pub fn label(self) -> &'static str {
         match self {
             OutputFormat::Mp4 => "MP4",
             OutputFormat::Mov => "MOV",
+            OutputFormat::Mkv => "MKV",
+            OutputFormat::Webm => "WEBM",
+            OutputFormat::Avi => "AVI",
         }
     }
 }

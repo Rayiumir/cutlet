@@ -813,16 +813,7 @@ fn preset_panel(s: &State) -> El {
             .child(progress_bar(run.overall, PANEL_W - 32.0, dark_mode));
     }
 
-    panel.child(
-        button(
-            "batch-open-folder",
-            tr!("editor.clips_folder"),
-            &icons::FOLDER,
-            dark_mode,
-        )
-        .w_full()
-        .on_press(|s: &mut State| s.open_folder(s.settings.clip_dir.clone())),
-    )
+    panel
 }
 
 pub fn view(s: &State) -> El {
