@@ -485,6 +485,15 @@ fn download_asset(
     }
     drop(file);
 
+    // A capped reader (or a broken connection) can end the body early; that is not a
+    // checksum mismatch, it is an incomplete download.
+    if let Some(total) = total.filter(|&t| t > 0)
+        && written < total
+    {
+        let _ = fs::remove_file(&tmp);
+        return Err(tr!("update.download_was_incomplete").into());
+    }
+
     let digest: String = hasher
         .finalize()
         .iter()
