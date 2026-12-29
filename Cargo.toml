@@ -25,7 +25,7 @@ assets = [
     ["packaging/ffmpeg/out/ffprobe", "usr/lib/cutlet/", "755"],
     ["packaging/ffmpeg/out/ffplay", "usr/lib/cutlet/", "755"],
     # For installing again from the settings
-    ["ffmpeg/cutlet-ffmpeg-linux-x86_64.tar.gz", "usr/lib/cutlet/ffmpeg/", "644"],
+    ["ffmpeg/cutlet-ffmpeg-linux-x86_64.tar.gz", "usr/lib/cutlet/", "644"],
     ["packaging/ffmpeg/out/NOTICE.txt", "usr/share/doc/cutlet/ffmpeg/", "644"],
     ["packaging/ffmpeg/out/licenses/*", "usr/share/doc/cutlet/ffmpeg/", "644"],
 ]

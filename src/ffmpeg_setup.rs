@@ -98,7 +98,7 @@ pub fn find_package() -> Option<PathBuf> {
         // Windows installer and portable copy
         dir.join("ffmpeg"),
         // .deb
-        dir.join("../lib/cutlet/ffmpeg"),
+        dir.join("../lib/cutlet"),
         // macOS app
         dir.join("../Resources/ffmpeg"),
     ];
