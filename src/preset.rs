@@ -16,7 +16,13 @@ pub enum OutputFormat {
 }
 
 impl OutputFormat {
-    pub const ALL: [OutputFormat; 5] = [OutputFormat::Mp4, OutputFormat::Mov, OutputFormat::Mkv, OutputFormat::Webm, OutputFormat::Avi];
+    pub const ALL: [OutputFormat; 5] = [
+        OutputFormat::Mp4,
+        OutputFormat::Mov,
+        OutputFormat::Mkv,
+        OutputFormat::Webm,
+        OutputFormat::Avi,
+    ];
 
     pub fn id(self) -> &'static str {
         match self {
