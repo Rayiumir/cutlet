@@ -443,9 +443,10 @@ impl State {
                 ("FFPROBE", "ffprobe"),
                 ("FFPLAY", "ffplay"),
             ];
-            let custom = commands
-                .iter()
-                .any(|(variable, _)| std::env::var_os(variable).is_some());
+            let custom = commands.iter().any(|(variable, _)| {
+                // A set but empty variable counts as unset, like `tool` treats it.
+                std::env::var_os(variable).is_some_and(|value| !value.is_empty())
+            });
             let health = ffmpeg_setup::check(
                 &settings::ffmpeg_dir(),
                 jobs::bundled_dir().as_deref(),

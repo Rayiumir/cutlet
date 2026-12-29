@@ -1,8 +1,8 @@
 //! Batch tab: queue multiple videos and export them with a saved preset.
 
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
 
 use rune::tok::{self, radius, type_};
@@ -26,6 +26,8 @@ use super::widgets::{
 use super::{State, Status, Tab};
 
 const PANEL_W: f32 = 300.0;
+/// ffprobe runs for newly added files, at most this many at once.
+const MAX_PROBES: usize = 4;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ItemStatus {
@@ -66,6 +68,8 @@ pub struct Batch {
     pub rotation: Rotation,
     pub apply_watermark: bool,
     pub run: Option<BatchRun>,
+    /// Limits how many ffprobe runs look at newly added files at once.
+    probe_slots: Arc<(Mutex<usize>, Condvar)>,
 }
 
 impl Default for Batch {
@@ -82,6 +86,7 @@ impl Default for Batch {
             rotation: first.rotation,
             apply_watermark: first.apply_watermark,
             run: None,
+            probe_slots: Arc::new((Mutex::new(0), Condvar::new())),
         }
     }
 }
@@ -210,8 +215,24 @@ impl State {
             added += 1;
             if let Some(handle) = self.handle.clone() {
                 let probe_path = path.clone();
+                let slots = self.batch.probe_slots.clone();
                 std::thread::spawn(move || {
+                    // Adding a whole folder must not run one ffprobe per file all at once.
+                    {
+                        let (open, slot_free) = &*slots;
+                        let mut running = open.lock().unwrap_or_else(|e| e.into_inner());
+                        while *running >= MAX_PROBES {
+                            running = slot_free.wait(running).unwrap_or_else(|e| e.into_inner());
+                        }
+                        *running += 1;
+                    }
                     let result = jobs::probe_file(&probe_path);
+                    {
+                        let (open, slot_free) = &*slots;
+                        let mut running = open.lock().unwrap_or_else(|e| e.into_inner());
+                        *running -= 1;
+                        slot_free.notify_all();
+                    }
                     handle.update(move |s, _| {
                         if let Some(item) = s.batch.items.iter_mut().find(|it| it.id == id) {
                             match result {
@@ -253,6 +274,9 @@ impl State {
     pub fn open_batch_checklist(&mut self) {
         if self.batch.is_exporting() {
             return;
+        }
+        if self.editor.is_exporting() {
+            return self.fail(tr!("app.export_busy"));
         }
         let watermark_enabled =
             self.batch.apply_watermark && self.settings.watermark.kind != Kind::None;
@@ -308,6 +332,9 @@ impl State {
     pub fn start_batch_export(&mut self) {
         if self.batch.is_exporting() || self.batch.items.is_empty() {
             return;
+        }
+        if self.editor.is_exporting() {
+            return self.fail(tr!("app.export_busy"));
         }
         let Some(handle) = self.handle.clone() else {
             return;
@@ -475,7 +502,11 @@ impl State {
             handle.update(move |s, _| {
                 s.batch.run = None;
                 if cancelled {
-                    s.status = Status::Error(tr!("jobs.cancelled").into());
+                    s.status = if succeeded > 0 {
+                        Status::Error(trf!("batch.cancelled_with_saved", done = succeeded))
+                    } else {
+                        Status::Error(tr!("jobs.cancelled").into())
+                    };
                 } else if failed > 0 {
                     s.status = Status::Error(trf!(
                         "batch.finished_with_errors",

@@ -595,6 +595,9 @@ impl State {
         if self.editor.export.is_some() {
             return;
         }
+        if self.batch.is_exporting() {
+            return self.fail(tr!("app.export_busy"));
+        }
         self.settings.watermark.image = self.editor.logo.text.trim().to_owned();
         self.settings.watermark.text = self.editor.caption.text.trim().to_owned();
         self.save_settings();
@@ -673,6 +676,9 @@ impl State {
     pub fn start_editor_export(&mut self) {
         if self.editor.export.is_some() {
             return;
+        }
+        if self.batch.is_exporting() {
+            return self.fail(tr!("app.export_busy"));
         }
         let (start, end) = match self.range() {
             Ok(range) => range,
@@ -887,7 +893,9 @@ fn watermark_layer(s: &State, width: f32) -> Option<El> {
     let left = (frame_w - video.0 as f32 * fit) / 2.0 * zoom;
     let top = (frame_h - video.1 as f32 * fit) / 2.0 * zoom;
     let mark = &s.settings.watermark;
-    let (x, y) = mark.position_at(s.clip_time()).place(video, sprite.size);
+    let (x, y) = mark
+        .position_at(s.clip_time(), video, sprite.size)
+        .place(video, sprite.size);
     let layer = el()
         .key("watermark")
         .label(tr!("tab.watermark"))
