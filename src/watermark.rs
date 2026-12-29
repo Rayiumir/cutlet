@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use crate::jobs::{last_line, spawn_error, tool};
+use crate::jobs::{last_line, spawn_error, tool, write_atomic};
 
 pub const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp"];
 
@@ -294,7 +294,7 @@ impl Watermark {
         };
         let file = cache.join("watermark.rgba");
         std::fs::create_dir_all(cache)
-            .and_then(|()| std::fs::write(&file, &sprite.rgba))
+            .and_then(|()| write_atomic(&file, &sprite.rgba))
             .map_err(|e| trf!("watermark.prepare_failed", e = e))?;
         let size = (sprite.width, sprite.height);
         let (x, y) = if self.interval > 0.0 {
@@ -306,8 +306,21 @@ impl Watermark {
         Ok(Some(Overlay { file, size, x, y }))
     }
 
-    /// The preset a moving watermark starts from: the chosen one, or the first.
-    fn first_preset(&self) -> usize {
+    /// The preset a moving watermark starts from: the chosen one, or the nearest one to a
+    /// custom position.
+    fn first_preset(&self, video: (u32, u32), item: (u32, u32)) -> usize {
+        if let Position::Custom { x, y } = self.position {
+            let (cx, cy) = Position::Custom { x, y }.place(video, item);
+            let mut best = (0usize, i64::MAX);
+            for (index, preset) in Position::PRESETS.iter().enumerate() {
+                let (px, py) = preset.place(video, item);
+                let distance = i64::from(px - cx).pow(2) + i64::from(py - cy).pow(2);
+                if distance < best.1 {
+                    best = (index, distance);
+                }
+            }
+            return best.0;
+        }
         Position::PRESETS
             .iter()
             .position(|p| *p == self.position)
@@ -315,12 +328,12 @@ impl Watermark {
     }
 
     /// Where the watermark is `seconds` after the start of the clip.
-    pub fn position_at(&self, seconds: f64) -> Position {
+    pub fn position_at(&self, seconds: f64, video: (u32, u32), item: (u32, u32)) -> Position {
         if self.interval <= 0.0 {
             return self.position;
         }
         let step = (seconds.max(0.0) / self.interval) as usize;
-        Position::PRESETS[(self.first_preset() + step) % Position::PRESETS.len()]
+        Position::PRESETS[(self.first_preset(video, item) + step) % Position::PRESETS.len()]
     }
 
     /// ffmpeg overlay x/y expressions that follow [`Watermark::position_at`].
@@ -329,7 +342,7 @@ impl Watermark {
         let index = format!(
             "mod(floor(t/{})+{},{count})",
             self.interval,
-            self.first_preset()
+            self.first_preset(video, item)
         );
         let mut x = Vec::with_capacity(count);
         let mut y = Vec::with_capacity(count);
@@ -469,10 +482,10 @@ fn write_text_files(cache: &Path, text: &str) -> std::io::Result<(PathBuf, PathB
     std::fs::create_dir_all(cache)?;
     let font = cache.join("watermark-font.ttf");
     if std::fs::metadata(&font).map_or(true, |m| m.len() != FONT.len() as u64) {
-        std::fs::write(&font, FONT)?;
+        write_atomic(&font, FONT)?;
     }
     let text_file = cache.join("watermark.txt");
-    std::fs::write(&text_file, text)?;
+    write_atomic(&text_file, text.as_bytes())?;
     Ok((font, text_file))
 }
 
@@ -511,5 +524,37 @@ mod tests {
         let sprite = matte(&both, 2, 1).unwrap();
         assert_eq!((sprite.width, sprite.height), (1, 1));
         assert_eq!(sprite.rgba, [255, 255, 255, 128]);
+    }
+
+    /// A moving watermark starts from the spot nearest to a custom position.
+    #[test]
+    fn a_moving_watermark_starts_near_the_custom_spot() {
+        let (video, item) = ((1920, 1080), (200, 100));
+        let mark = |position: Position| Watermark {
+            kind: Kind::Text,
+            text: "x".into(),
+            position,
+            interval: 5.0,
+            ..Default::default()
+        };
+        // TopRight is the second preset.
+        assert_eq!(
+            mark(Position::TopRight).position_at(0.0, video, item),
+            Position::TopRight
+        );
+        assert_eq!(
+            mark(Position::TopRight).position_at(6.0, video, item),
+            Position::BottomLeft
+        );
+        // A custom spot at the top edge, far right, starts like TopRight.
+        assert_eq!(
+            mark(Position::Custom { x: 1000, y: 0 }).position_at(0.0, video, item),
+            Position::TopRight
+        );
+        // A custom spot at the middle starts like Center.
+        assert_eq!(
+            mark(Position::Custom { x: 500, y: 500 }).position_at(0.0, video, item),
+            Position::Center
+        );
     }
 }

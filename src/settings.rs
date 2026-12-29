@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use crate::i18n::Lang;
+use crate::jobs;
 use crate::logic;
 use crate::preset::Preset;
 use crate::watermark::Watermark;
@@ -179,7 +180,8 @@ impl Settings {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        std::fs::write(path, self.to_json())
+        // Atomic: a crash mid-write cannot take the user's folders and presets down with it.
+        jobs::write_atomic(&path, self.to_json().as_bytes())
     }
 }
 

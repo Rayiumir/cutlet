@@ -57,12 +57,19 @@ pub fn install_kind() -> Install {
     }
 }
 
-/// `v1.2.3` or `1.2.3` -> numbers that can be compared
+/// `v1.2.3`, `1.2.3-2` or `1.2.3.1` -> the first three numbers that can be compared.
 fn version(text: &str) -> Option<(u64, u64, u64)> {
-    let mut parts = text.strip_prefix('v').unwrap_or(text).split('.');
-    let mut next = || parts.next()?.parse().ok();
-    let result = (next()?, next()?, next()?);
-    parts.next().is_none().then_some(result)
+    let mut numbers = text
+        .strip_prefix('v')
+        .unwrap_or(text)
+        .split('.')
+        .map(|part| {
+            part.chars()
+                .take_while(char::is_ascii_digit)
+                .collect::<String>()
+        })
+        .map(|digits| digits.parse::<u64>().ok());
+    Some((numbers.next()??, numbers.next()??, numbers.next()??))
 }
 
 /// The release in GitHub's answer, if it is newer than `current` and has a file for `install`.
@@ -191,6 +198,13 @@ fn save_verified(
         }
     }
     file.sync_all().map_err(save_error)?;
+    // A capped reader (or a broken connection) can end the body early; that is not a
+    // checksum mismatch, it is an incomplete download.
+    if let Some(total) = total.filter(|t| *t > 0)
+        && done < total
+    {
+        return Err(tr!("update.download_was_incomplete").into());
+    }
     let actual: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
     if actual.eq_ignore_ascii_case(expected) {
         Ok(())
@@ -245,19 +259,27 @@ fn install_dmg(file: &Path) -> Result<PathBuf, String> {
             e = crate::jobs::last_line(&attach.stderr)
         ));
     }
-    // Find where the image was mounted from the plist output.
-    let mount = "/Volumes/Cutlet";
-    let app = Path::new(mount).join("Cutlet.app");
-    if !app.is_dir() {
-        let _ = Command::new("hdiutil").args(["detach", mount]).status();
-        return Err(tr!("update.dmg_missing_app").to_string());
-    }
+    // The image mounts at /Volumes/Cutlet, unless a volume of that name is already
+    // mounted; find whichever volume carries the app.
+    let app = std::fs::read_dir("/Volumes")
+        .map_err(|e| trf!("update.could_not_install", e = e))?
+        .flatten()
+        .map(|entry| entry.path().join("Cutlet.app"))
+        .find(|app| app.is_dir())
+        .ok_or(tr!("update.dmg_missing_app"))?;
+    let mount = app
+        .parent()
+        .map_or_else(|| PathBuf::from("/Volumes/Cutlet"), Path::to_path_buf);
     let dest = Path::new("/Applications").join("Cutlet.app");
     let _ = std::fs::remove_dir_all(&dest);
-    // Copy recursively.
-    copy_dir(&app, &dest).map_err(|e| trf!("update.could_not_install", e = e))?;
-    let _ = Command::new("hdiutil").args(["detach", mount]).status();
-    Ok(dest.to_path_buf())
+    // Copy recursively, and detach the image however the copy ends.
+    let result = copy_dir(&app, &dest).map_err(|e| trf!("update.could_not_install", e = e));
+    let _ = Command::new("hdiutil")
+        .args(["detach"])
+        .arg(&mount)
+        .status();
+    result?;
+    Ok(dest)
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -354,6 +376,17 @@ mod tests {
         let elsewhere = answer("v2.0.0", "https://example.com/");
         assert_eq!(parse_release(&elsewhere, "0.9.0", Install::Deb), None);
         assert_eq!(version("v1.2"), None);
+        assert_eq!(version("not.a.release"), None);
+        // A suffixed or four-part tag is still comparable.
+        assert_eq!(version("v0.4.0-2"), Some((0, 4, 0)));
+        assert_eq!(version("1.2.3.1"), Some((1, 2, 3)));
+        let suffixed = answer("v0.3.1-2", DOWNLOAD_PREFIX);
+        assert_eq!(
+            parse_release(&suffixed, "0.3.0", Install::Deb)
+                .unwrap()
+                .version,
+            "0.3.1-2"
+        );
     }
 
     #[test]

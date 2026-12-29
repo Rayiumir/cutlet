@@ -3,8 +3,9 @@
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use crate::logic::{self, Stream, Video};
 use crate::preset::{OutputFormat, Quality, ScaleSize};
@@ -45,7 +46,11 @@ pub fn installed_dir() -> Option<PathBuf> {
 /// The ffmpeg/ffprobe/ffplay command: the environment variable if set, then the copy set up
 /// in the settings, then the bundled one, then `PATH`.
 pub(crate) fn tool(env: &str, default: &str) -> String {
-    if let Ok(path) = std::env::var(env) {
+    // An empty variable (set but blank) means it is not set at all.
+    if let Some(path) = std::env::var(env)
+        .ok()
+        .filter(|path| !path.trim().is_empty())
+    {
         return path;
     }
     installed_dir()
@@ -87,6 +92,25 @@ pub(crate) fn last_line(bytes: &[u8]) -> String {
         .find(|l| !l.trim().is_empty())
         .unwrap_or(tr!("jobs.unknown_error"))
         .to_owned()
+}
+
+/// Writes through a temporary file, so an interrupted write cannot leave a corrupt file
+/// behind and a reader of the old copy keeps its complete content.
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut name = path
+        .file_name()
+        .map(std::ffi::OsString::from)
+        .unwrap_or_default();
+    name.push(".tmp");
+    let tmp = path.with_file_name(name);
+    std::fs::write(&tmp, bytes)?;
+    if std::fs::rename(&tmp, path).is_ok() {
+        return Ok(());
+    }
+    // Windows refuses to replace a file another program has open; write in place then.
+    std::fs::write(path, bytes)?;
+    let _ = std::fs::remove_file(&tmp);
+    Ok(())
 }
 
 /// An RGBA frame at time `at`, with `rotation` applied before scaling.
@@ -272,7 +296,7 @@ fn run_ffmpeg(
     progress: &mut impl FnMut(f32),
 ) -> Result<(), String> {
     let bin = tool("FFMPEG", "ffmpeg");
-    let mut child = Command::new(&bin)
+    let child = Command::new(&bin)
         .args(["-rw_timeout", "30000000"])
         .args(logic::clip_args_with_options(
             &req.stream,
@@ -291,25 +315,71 @@ fn run_ffmpeg(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| spawn_error(&bin, e))?;
+    let child = Arc::new(Mutex::new(child));
 
     // stderr is drained separately so a full buffer doesn't stall ffmpeg.
-    let mut stderr = child.stderr.take().expect("piped");
+    let mut stderr = child
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .stderr
+        .take()
+        .expect("piped");
     let errors = std::thread::spawn(move || {
         let mut buf = Vec::new();
         let _ = stderr.read_to_end(&mut buf);
         buf
     });
-    let stdout = BufReader::new(child.stdout.take().expect("piped"));
+    let stdout = BufReader::new(
+        child
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .stdout
+            .take()
+            .expect("piped"),
+    );
+    // The watchdog answers the cancel button even when ffmpeg has stopped writing
+    // progress lines (a stalled network, for example).
+    let watchdog = {
+        let child = Arc::clone(&child);
+        let cancel = Arc::clone(cancel);
+        std::thread::spawn(move || {
+            loop {
+                if cancel.load(Ordering::Relaxed) {
+                    if let Ok(mut child) = child.lock() {
+                        let _ = child.kill();
+                    }
+                    return;
+                }
+                let finished = child
+                    .lock()
+                    .ok()
+                    .and_then(|mut child| child.try_wait().ok())
+                    .flatten()
+                    .is_some();
+                if finished {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        })
+    };
     for line in stdout.lines().map_while(Result::ok) {
         if cancel.load(Ordering::Relaxed) {
-            let _ = child.kill();
+            if let Ok(mut child) = child.lock() {
+                let _ = child.kill();
+            }
             break;
         }
         if let Some(p) = logic::parse_progress(&line, req.end - req.start) {
             progress(p);
         }
     }
-    let status = child.wait().map_err(|e| e.to_string())?;
+    let _ = watchdog.join();
+    let status = child
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .wait()
+        .map_err(|e| e.to_string())?;
     let stderr = errors.join().unwrap_or_default();
     if cancel.load(Ordering::Relaxed) {
         Err(tr!("jobs.cancelled").into())
@@ -463,5 +533,19 @@ mod tests {
             }
         }
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The temporary file never survives a completed write.
+    #[test]
+    fn atomic_writes_are_complete() {
+        let dir = std::env::temp_dir().join(format!("cutlet-atomic-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("data.bin");
+        write_atomic(&file, b"one").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"one");
+        write_atomic(&file, b"two bytes").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"two bytes");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

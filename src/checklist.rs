@@ -129,7 +129,11 @@ pub fn build_checklist(plan: &ExportPlan) -> Checklist {
     for item in &mut items {
         let clean = sanitize_name(&item.output_name);
         let filename = format!("{clean}.{ext}");
+        // Only Windows folds file-name case; elsewhere "Clip.mp4" and "clip.mp4" differ.
+        #[cfg(windows)]
         let key = filename.to_lowercase();
+        #[cfg(not(windows))]
+        let key = filename.clone();
         if !seen_names.insert(key) {
             item.duplicate_in_batch = true;
             duplicate_count += 1;
@@ -180,10 +184,15 @@ pub fn build_checklist(plan: &ExportPlan) -> Checklist {
             level: CheckLevel::Error,
             message: tr!("checklist.output_not_folder").into(),
         });
-    } else {
+    } else if plan.dir.exists() {
         checks.push(CheckItem {
             level: CheckLevel::Ok,
             message: tr!("checklist.output_folder_ok").into(),
+        });
+    } else {
+        checks.push(CheckItem {
+            level: CheckLevel::Warning,
+            message: tr!("checklist.output_folder_missing").into(),
         });
     }
 
@@ -343,7 +352,7 @@ mod tests {
         let plan = ExportPlan {
             items: vec![
                 sample_item("clip", 60.0, 50 * 1024 * 1024),
-                sample_item("Clip", 60.0, 50 * 1024 * 1024),
+                sample_item("clip", 60.0, 50 * 1024 * 1024),
             ],
             dir: dir.clone(),
             format: OutputFormat::Mp4,
@@ -361,6 +370,30 @@ mod tests {
         assert!(list.has_errors());
         assert_eq!(list.item_count, 2);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A missing output folder is not an error; the export creates it.
+    #[test]
+    fn warns_when_the_output_folder_does_not_exist() {
+        let dir = std::env::temp_dir().join(format!("cutlet-newdir-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let plan = ExportPlan {
+            items: vec![sample_item("clip", 10.0, 1024 * 1024)],
+            dir: dir.clone(),
+            format: OutputFormat::Mp4,
+            quality: Quality::Balanced,
+            scale: ScaleSize::Original,
+            rotation: Rotation::None,
+            watermark_enabled: false,
+            watermark_error: None,
+            intro_enabled: false,
+            intro_error: None,
+            free_bytes: Some(500 * 1024 * 1024),
+        };
+        let list = build_checklist(&plan);
+        assert!(!list.has_errors());
+        assert!(list.checks.iter().any(|c| c.level == CheckLevel::Warning));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

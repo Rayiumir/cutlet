@@ -369,7 +369,11 @@ fn build_filter(
     if steps.is_empty() {
         return String::new();
     }
-    steps.push(format!("[{label}]format=yuv420p[v]"));
+    // libx264 (yuv420p) needs even dimensions; a video with an odd width or height is
+    // cropped down by a pixel instead of failing.
+    steps.push(format!(
+        "[{label}]crop=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p[v]"
+    ));
     steps.join(";")
 }
 
@@ -437,7 +441,24 @@ mod tests {
                 "-ss 10.000 -i https://x/a.m3u8 -map 0:v:0 -map 0:a:0? -t 15.000 -c copy"
             )
         );
+        // A copy with no picture changes must not carry the even-size crop at all.
+        assert!(!line.contains("crop="));
         assert_eq!(parse_progress("out_time_us=7500000", 15.0), Some(0.5));
         assert_eq!(parse_progress("out_time_us=N/A", 15.0), None);
+    }
+
+    /// Any re-encode normalizes odd width or height before yuv420p, or libx264 refuses.
+    #[test]
+    fn reencodes_crop_odd_sizes_to_even() {
+        let filter = build_filter(Rotation::Clockwise90, ScaleSize::P720, None, None);
+        assert_eq!(
+            filter,
+            "[0:v:0]transpose=1[rotated];[rotated]scale=-2:'min(720,ih)'[scaled];\
+             [scaled]crop=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p[v]"
+        );
+        assert_eq!(
+            build_filter(Rotation::None, ScaleSize::Original, None, None),
+            ""
+        );
     }
 }

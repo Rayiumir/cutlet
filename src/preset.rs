@@ -173,11 +173,16 @@ impl ScaleSize {
 
     /// Output dimensions after applying this height cap without upscaling.
     pub fn scaled_size(self, (w, h): (u32, u32)) -> (u32, u32) {
+        let even = |value: u32| (value - value % 2).max(2);
         let Some(max_h) = self.max_height() else {
             return (w, h);
         };
-        if h <= max_h || h == 0 {
+        if h == 0 {
             return (w, h);
+        }
+        if h <= max_h {
+            // The export crops a small odd size down before libx264.
+            return (even(w), even(h));
         }
         let ratio = max_h as f64 / h as f64;
         let new_w = ((w as f64 * ratio).round() as u32).max(2);
@@ -386,6 +391,9 @@ mod tests {
         assert_eq!(ScaleSize::P1080.scaled_size((1280, 720)), (1280, 720));
         assert_eq!(ScaleSize::P480.scaled_size((1001, 900)), (534, 480));
         assert_eq!(ScaleSize::Original.scaled_size((1920, 1080)), (1920, 1080));
+        // An odd size below the cap is cropped down, like the export does.
+        assert_eq!(ScaleSize::P720.scaled_size((1280, 601)), (1280, 600));
+        assert_eq!(ScaleSize::P480.scaled_size((601, 400)), (600, 400));
     }
 
     #[test]
