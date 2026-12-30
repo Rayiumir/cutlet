@@ -48,15 +48,6 @@ A simple offline video editor for Linux and Windows. Cut out the part of a video
   </tbody>
 </table>
 
-## Requirements
-
-| System  | Supported |
-|---------|-----------|
-| Linux   | x86-64. The package is built on Ubuntu 22.04, so it needs that release or a system at least as new. |
-| Windows | 64-bit Windows 10 or 11 |
-
-Cutlet includes its own build of [FFmpeg](https://ffmpeg.org/), so you don't need to install it. The installers contain everything and work without an internet connection.
-
 ### Keyboard shortcuts
 
 | Key | Action |
