@@ -2,8 +2,10 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::time::Instant;
+
+mod layers;
 
 use rune::tok::{self, radius, type_};
 use rune::{
@@ -14,16 +16,19 @@ use rune::{
 use crate::checklist::{ExportPlan, PlannedItem, build_checklist, free_disk_space};
 use crate::icons;
 use crate::jobs;
-use crate::logic::{Intro, Rotation, Video, fmt_time, is_video_file, parse_time};
+use crate::logic::{
+    AUDIO_EXTENSIONS, Intro, Rotation, VIDEO_EXTENSIONS, Video, fmt_time, is_video_file, parse_time,
+};
 use crate::playback;
 use crate::preset::{OutputFormat, Quality, ScaleSize};
 use crate::settings::cache_dir;
+use crate::timeline::{Render, Timeline};
 use crate::watermark::{IMAGE_EXTENSIONS, Kind, Position, Watermark, is_image_file};
 
 use super::checklist_modal::{ChecklistModal, ChecklistOrigin};
 use super::dropdown::{self, Menu};
 use super::widgets::{
-    button, card, field, icon_button, labelled, ltr_field, primary, progress_bar, tab_button,
+    button, card, field, icon_button, labelled, ltr_field, primary, tab_button, tile_button,
 };
 use super::{State, Status, Tab};
 
@@ -69,8 +74,37 @@ pub struct Editor {
     /// End of the range playback; `None` means until the end of the video.
     play_until: Option<f64>,
     resume_after_drag: bool,
-    /// `Some` while a clip is being made: (progress, cancel flag, export start time).
-    export: Option<(f32, Arc<AtomicBool>, Instant)>,
+    /// `Some` while a video is being made.
+    export: Option<Export>,
+    /// The layers. Empty means an ordinary cut.
+    timeline: Timeline,
+    /// Earlier states of the layers, for undo.
+    undo: Vec<Timeline>,
+    selected: Option<u64>,
+    /// The time on the layers; `position` is the time in the source video.
+    playhead: f64,
+    on_timeline: bool,
+    snap_off: bool,
+    zoom: u32,
+    /// The first second the lanes show.
+    view_start: f64,
+    grab: Option<layers::Grab>,
+    /// Moving or scaling a picture layer on the player.
+    player_grab: Option<layers::PlayerGrab>,
+    /// First visible pixel of the lane rows, and where a scrollbar drag began.
+    lanes_scroll: f32,
+    lanes_drag: Option<f32>,
+    fields: layers::Fields,
+    /// How long a GIF added next should repeat, in seconds.
+    gif_seconds: TextEdit,
+}
+
+pub struct Export {
+    pub progress: f32,
+    pub cancel: Arc<AtomicBool>,
+    pub started: Instant,
+    /// Checklist lines, each with the progress at which it is done.
+    pub steps: Vec<(String, f32)>,
 }
 
 struct SpriteView {
@@ -84,6 +118,7 @@ enum Section {
     #[default]
     Clip,
     Watermark,
+    Timeline,
 }
 
 impl Editor {
@@ -101,6 +136,10 @@ impl Editor {
 
     pub fn is_exporting(&self) -> bool {
         self.export.is_some()
+    }
+
+    pub fn export(&self) -> Option<&Export> {
+        self.export.as_ref()
     }
 
     pub fn rotation(&self) -> Rotation {
@@ -298,6 +337,9 @@ impl State {
 
     /// Seconds from the start of the clip to the playhead.
     fn clip_time(&self) -> f64 {
+        if self.editor.shows_timeline() {
+            return self.editor.playhead;
+        }
         self.editor.position - parse_time(&self.editor.start.text).unwrap_or(0.0)
     }
 
@@ -386,6 +428,12 @@ impl State {
         e.sprite_id += 1;
         e.drag_from = None;
         e.position = 0.0;
+        e.on_timeline = false;
+        e.playhead = 0.0;
+        e.grab = None;
+        e.player_grab = None;
+        e.lanes_scroll = 0.0;
+        e.lanes_drag = None;
         e.start = TextEdit::new("");
         e.end = TextEdit::new("");
         e.name = TextEdit::new("");
@@ -431,12 +479,13 @@ impl State {
 
     fn seek(&mut self, to: f64) {
         if self.editor.video.is_some() {
-            self.editor.position = to.clamp(0.0, (self.duration() - 0.1).max(0.0));
+            let end = (self.editor.total() - 0.1).max(0.0);
+            self.editor.set_now(to.clamp(0.0, end));
         }
     }
 
     pub fn step(&mut self, delta: f64) {
-        self.seek(self.editor.position + delta);
+        self.seek(self.editor.now() + delta);
         self.refresh_frame();
     }
 
@@ -445,7 +494,7 @@ impl State {
     fn refresh_frame(&mut self) {
         if self.editor.playing.is_some() {
             let e = &mut self.editor;
-            if e.play_until.is_some_and(|end| e.position >= end) {
+            if e.play_until.is_some_and(|end| e.now() >= end) {
                 e.play_until = None;
             }
             return self.start_playback();
@@ -462,14 +511,33 @@ impl State {
         };
         let (stream, at, id) = (
             video.preview.clone(),
-            self.editor.position,
+            self.editor.now(),
             self.editor.frame_id,
         );
         let pixels = self.editor.preview.clone();
         self.editor.frame_busy = true;
         let rotation = self.editor.rotation;
+        let layers = self.editor.shows_timeline().then(|| {
+            (
+                self.editor.timeline.clone(),
+                jobs::preview_canvas(self.editor.output_size().unwrap_or((16, 9))),
+                PathBuf::from(&video.best.url),
+            )
+        });
         std::thread::spawn(move || {
-            let result = jobs::frame(&stream, at, rotation);
+            let result = match layers {
+                Some((timeline, canvas, source)) => {
+                    let render = Render {
+                        timeline: &timeline,
+                        canvas,
+                        fps: 30.0,
+                        rotation,
+                        source: Some(&source),
+                    };
+                    jobs::timeline_frame(&render, at)
+                }
+                None => jobs::frame(&stream, at, rotation),
+            };
             handle.update(move |s, _| {
                 s.editor.frame_busy = false;
                 if s.editor.playing.is_some() {
@@ -490,13 +558,13 @@ impl State {
     }
 
     pub fn mark_start(&mut self) {
-        if self.editor.video.is_some() {
+        if self.editor.video.is_some() && !self.editor.shows_timeline() {
             self.editor.start = TextEdit::new(fmt_time(self.editor.position));
         }
     }
 
     pub fn mark_end(&mut self) {
-        if self.editor.video.is_some() {
+        if self.editor.video.is_some() && !self.editor.shows_timeline() {
             self.editor.end = TextEdit::new(fmt_time(self.editor.position));
         }
     }
@@ -506,8 +574,13 @@ impl State {
         if self.editor.playing.is_some() {
             return self.pause();
         }
-        if self.editor.position >= self.duration() - 1.0 {
-            self.editor.position = 0.0;
+        let margin = if self.editor.shows_timeline() {
+            0.15
+        } else {
+            1.0
+        };
+        if self.editor.now() >= self.editor.total() - margin {
+            self.editor.set_now(0.0);
         }
         self.editor.play_until = None;
         self.start_playback();
@@ -515,6 +588,7 @@ impl State {
 
     /// Plays only the selected range, from its start.
     fn play_range(&mut self) {
+        self.editor.on_timeline = false;
         match self.range() {
             Ok((start, end)) => {
                 self.seek(start);
@@ -536,14 +610,25 @@ impl State {
             return;
         };
         let e = &self.editor;
+        let from = e.now();
+        let until = e.play_until.or(e.shows_timeline().then(|| e.total()));
+        let source = if e.shows_timeline() {
+            playback::Source::Timeline {
+                timeline: e.timeline.clone(),
+                canvas: jobs::preview_canvas(e.output_size().unwrap_or((16, 9))),
+                rotation: e.rotation,
+                source: Some(PathBuf::from(&video.best.url)),
+            }
+        } else {
+            playback::Source::Video {
+                stream: video.preview.clone(),
+                rotation: e.rotation,
+            }
+        };
         let request = playback::Request {
-            stream: video.preview.clone(),
-            rotation: e.rotation,
-            from: e.position,
-            length: e
-                .play_until
-                .map(|end| end - e.position)
-                .filter(|length| *length > 0.0),
+            source,
+            from,
+            length: until.map(|end| end - from).filter(|length| *length > 0.0),
         };
         // An in-flight still-image reply must not land on top of playback.
         self.editor.frame_id += 1;
@@ -556,7 +641,7 @@ impl State {
             move |at| {
                 on_time.update(move |s, _| {
                     if s.editor.play_id == id {
-                        s.editor.position = at.min(s.duration());
+                        s.editor.set_now(at.min(s.editor.total()));
                     }
                 });
             },
@@ -575,12 +660,12 @@ impl State {
     }
 
     /// Dragging the timeline during playback: pause, then resume from the new position after release.
-    fn scrub(&mut self, ratio: f64, phase: Phase) {
+    fn scrub(&mut self, to: f64, phase: Phase) {
         if phase == Phase::Down {
             self.editor.resume_after_drag = self.editor.playing.is_some();
             self.pause();
         }
-        self.seek(ratio * self.duration());
+        self.seek(to);
         if phase == Phase::Up {
             if std::mem::take(&mut self.editor.resume_after_drag) {
                 self.editor.play_until = None;
@@ -601,9 +686,14 @@ impl State {
         self.settings.watermark.image = self.editor.logo.text.trim().to_owned();
         self.settings.watermark.text = self.editor.caption.text.trim().to_owned();
         self.save_settings();
-        let (start, end) = match self.range() {
-            Ok(range) => range,
-            Err(e) => return self.fail(e),
+        let layered = !self.editor.timeline.is_empty();
+        let (start, end) = if layered {
+            (0.0, self.editor.timeline.duration())
+        } else {
+            match self.range() {
+                Ok(range) => range,
+                Err(e) => return self.fail(e),
+            }
         };
         let mark = self.settings.watermark.clone();
         let watermark_error = mark.validate().err();
@@ -628,13 +718,24 @@ impl State {
         } else {
             None
         };
-        let quality = if self.settings.exact {
+        // Layers are always re-encoded.
+        let quality = if self.settings.exact || layered {
             Quality::Balanced
         } else {
             Quality::FastCopy
         };
         let source_path = PathBuf::from(&video.best.url);
-        let source_bytes = std::fs::metadata(&source_path).ok().map(|m| m.len());
+        let source_bytes = std::fs::metadata(&source_path)
+            .ok()
+            .map(|m| m.len())
+            .filter(|_| !layered);
+        let missing_source = self
+            .editor
+            .timeline
+            .items
+            .iter()
+            .flat_map(|i| &i.segments)
+            .any(|part| !part.path.is_file());
         let plan = ExportPlan {
             items: vec![PlannedItem {
                 source: Some(source_path),
@@ -645,7 +746,7 @@ impl State {
                 source_bytes,
                 duplicate_in_batch: false,
                 exists_on_disk: false,
-                missing_source: false,
+                missing_source,
             }],
             dir: self.settings.clip_dir.clone(),
             format: OutputFormat::Mp4,
@@ -657,6 +758,7 @@ impl State {
             intro_enabled,
             intro_error,
             free_bytes: free_disk_space(&self.settings.clip_dir),
+            bitrate_bps: None,
         };
         let checklist = build_checklist(&plan);
         let settings_summary = format!(
@@ -679,6 +781,9 @@ impl State {
         }
         if self.batch.is_exporting() {
             return self.fail(tr!("app.export_busy"));
+        }
+        if !self.editor.timeline.is_empty() {
+            return self.start_timeline_export();
         }
         let (start, end) = match self.range() {
             Ok(range) => range,
@@ -738,9 +843,16 @@ impl State {
             name,
             watermark: None,
             intro,
+            custom: None,
         };
         let cancel = Arc::new(AtomicBool::new(false));
-        self.editor.export = Some((0.0, cancel.clone(), Instant::now()));
+        self.pause();
+        self.editor.export = Some(Export {
+            progress: 0.0,
+            cancel: cancel.clone(),
+            started: Instant::now(),
+            steps: export_steps(&[(tr!("progress.render").into(), 1.0)]),
+        });
         self.status = Status::Busy(tr!("editor.creating_clip").into());
         std::thread::spawn(move || {
             let progress = handle.clone();
@@ -756,7 +868,7 @@ impl State {
                         shown = p;
                         progress.update(move |s, _| {
                             if let Some(export) = &mut s.editor.export {
-                                export.0 = p;
+                                export.progress = p;
                             }
                         });
                     }
@@ -776,11 +888,125 @@ impl State {
     }
 }
 
+impl State {
+    fn start_timeline_export(&mut self) {
+        let mark = self.settings.watermark.clone();
+        if let Err(e) = mark.validate() {
+            self.editor.section = Section::Watermark;
+            return self.fail(e);
+        }
+        let (Some(video), Some(handle)) = (&self.editor.video, self.handle.clone()) else {
+            return;
+        };
+        let Some(size) = self.editor.output_size() else {
+            return self.fail(tr!("watermark.no_size"));
+        };
+        let intro = match self.editor.intro_frame.text.trim() {
+            "" => None,
+            path => {
+                let image = PathBuf::from(path);
+                let duration = parse_time(&self.editor.intro_duration.text).unwrap_or(0.0);
+                if !image.is_file() {
+                    return self.fail(tr!("editor.intro_frame_not_found"));
+                }
+                if duration <= 0.0 {
+                    return self.fail(tr!("editor.intro_duration_required"));
+                }
+                Some(Intro {
+                    image,
+                    duration,
+                    size,
+                })
+            }
+        };
+        let name = match self.editor.name.text.trim() {
+            "" => trf!("timeline.default_name", title = video.title),
+            name => name.to_owned(),
+        };
+        let source = video.best.url.clone();
+        let timeline = self.editor.timeline.clone();
+        let total = timeline.duration().max(0.001);
+        // One step per layer, in the order the rendering reaches their ends.
+        let mut ends: Vec<f64> = timeline.items.iter().map(|i| i.end()).collect();
+        ends.sort_by(f64::total_cmp);
+        let steps: Vec<(String, f32)> = ends
+            .iter()
+            .enumerate()
+            .map(|(i, end)| {
+                (
+                    trf!("progress.part", current = i + 1, total = ends.len()),
+                    (end / total) as f32,
+                )
+            })
+            .collect();
+        let mut request = jobs::TimelineRequest {
+            timeline,
+            source: Some(PathBuf::from(&source)),
+            size,
+            fps: 30.0,
+            rotation: self.editor.rotation,
+            quality: Quality::Balanced,
+            dir: self.settings.clip_dir.clone(),
+            name,
+            watermark: None,
+            intro,
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.pause();
+        self.editor.export = Some(Export {
+            progress: 0.0,
+            cancel: cancel.clone(),
+            started: Instant::now(),
+            steps: export_steps(&steps),
+        });
+        self.status = Status::Busy(tr!("editor.creating_clip").into());
+        std::thread::spawn(move || {
+            let progress = handle.clone();
+            let mut shown = 0.0;
+            // The result keeps the frame rate of the open video.
+            if let Ok((_, Some(fps))) = jobs::streams(&source) {
+                request.fps = fps;
+            }
+            let result = mark.overlay(size, &cache_dir()).and_then(|overlay| {
+                request.watermark = overlay;
+                jobs::export_timeline(&request, &cancel, move |p| {
+                    if p - shown >= 0.01 {
+                        shown = p;
+                        progress.update(move |s, _| {
+                            if let Some(export) = &mut s.editor.export {
+                                export.progress = p;
+                            }
+                        });
+                    }
+                })
+            });
+            handle.update(move |s, _| {
+                s.editor.export = None;
+                match result {
+                    Ok(path) => {
+                        s.status = Status::Idle;
+                        s.notify(tr!("editor.clip_saved"), Some(path), 4);
+                    }
+                    Err(e) => s.fail(e),
+                }
+            });
+        });
+    }
+}
+
+/// Preparing, the rendering steps, then saving. Saving is done when the pop-up closes.
+fn export_steps(render: &[(String, f32)]) -> Vec<(String, f32)> {
+    let mut steps = vec![(tr!("progress.prepare").to_string(), 0.0)];
+    steps.extend_from_slice(render);
+    steps.push((tr!("progress.save").to_string(), 2.0));
+    steps
+}
+
 // ---------------------------------------------------------------- view
 
 fn timeline(s: &State, width: f32) -> El {
     let t = tok::theme(s.settings.dark_mode);
-    let duration = s.duration().max(1.0);
+    let duration = s.editor.total().max(1.0);
     let x = |secs: f64| ((secs / duration).clamp(0.0, 1.0) as f32) * width;
     let mut bar = el()
         .key("timeline")
@@ -794,10 +1020,10 @@ fn timeline(s: &State, width: f32) -> El {
         .fill(t.control_off)
         .on_drag(|s: &mut State, d: &mut Drag, _| {
             let ratio = f64::from((d.x / d.w.max(1.0)).clamp(0.0, 1.0));
-            s.scrub(ratio, d.phase);
+            s.scrub(ratio * s.editor.total(), d.phase);
         });
     // The selected range is highlighted on the bar.
-    if let (Ok((a, b)), false) = (s.range(), s.whole_video()) {
+    if let (Ok((a, b)), false, false) = (s.range(), s.whole_video(), s.editor.shows_timeline()) {
         bar = bar.child(
             el().key("range")
                 .absolute(x(a), 0.0)
@@ -807,17 +1033,31 @@ fn timeline(s: &State, width: f32) -> El {
     }
     bar.child(
         el().key("head")
-            .absolute((x(s.editor.position) - 1.5).max(0.0), 0.0)
+            .absolute((x(s.editor.now()) - 1.5).max(0.0), 0.0)
             .size(3.0, BAR_H)
             .fill(t.text),
     )
 }
 
-fn controls(s: &State) -> El {
+fn controls(s: &State, width: f32) -> El {
     let playing = s.editor.playing.is_some();
     let dark_mode = s.settings.dark_mode;
+    let source = !s.editor.shows_timeline();
+    // The bar keeps every button inside the player width, shrinking them when narrow.
+    let icon_count = if source { 7.0 } else { 4.0 };
+    let gap = if width < 340.0 {
+        3.0
+    } else if width < 460.0 {
+        5.0
+    } else {
+        8.0
+    };
+    let play_w = if width < 340.0 { 48.0 } else { 64.0 };
+    let icon_w = ((width - play_w - gap * icon_count) / icon_count).clamp(22.0, 42.0);
     let step = |key: &str, label: &str, glyph, delta: f64| {
-        icon_button(key, label, glyph, dark_mode).on_press(move |s: &mut State| s.step(delta))
+        icon_button(key, label, glyph, dark_mode)
+            .w(icon_w)
+            .on_press(move |s: &mut State| s.step(delta))
     };
     let (play_label, play_icon) = match playing {
         true => (tr!("editor.pause_space"), &icons::PAUSE),
@@ -826,12 +1066,13 @@ fn controls(s: &State) -> El {
     row()
         .dir(Direction::Ltr)
         .w_full()
-        .gap(8.0)
+        .gap(gap)
         .center()
-        .child(
-            button("mark-in", tr!("editor.start_i"), &icons::MARK_IN, dark_mode)
-                .on_press(State::mark_start),
-        )
+        .children(source.then(|| {
+            icon_button("mark-in", tr!("editor.start_i"), &icons::MARK_IN, dark_mode)
+                .w(icon_w)
+                .on_press(State::mark_start)
+        }))
         .child(step(
             "back5",
             tr!("editor.back_5_seconds"),
@@ -848,7 +1089,7 @@ fn controls(s: &State) -> El {
             primary("play", "", play_icon, dark_mode)
                 .label(play_label)
                 .help(play_label)
-                .w(64.0)
+                .w(play_w)
                 .on_press(State::toggle_play),
         )
         .child(step(
@@ -863,19 +1104,21 @@ fn controls(s: &State) -> El {
             &icons::FWD5,
             5.0,
         ))
-        .child(
-            button("mark-out", tr!("editor.end_o"), &icons::MARK_OUT, dark_mode)
-                .on_press(State::mark_end),
-        )
-        .child(
+        .children(source.then(|| {
+            icon_button("mark-out", tr!("editor.end_o"), &icons::MARK_OUT, dark_mode)
+                .w(icon_w)
+                .on_press(State::mark_end)
+        }))
+        .children(source.then(|| {
             icon_button(
                 "play-range",
                 tr!("editor.play_selected_range"),
                 &icons::RANGE,
                 dark_mode,
             )
-            .on_press(State::play_range),
-        )
+            .w(icon_w)
+            .on_press(State::play_range)
+        }))
 }
 
 /// The watermark on the player, where it lands in the output.
@@ -940,7 +1183,7 @@ fn intro_layer(s: &State, width: f32) -> Option<El> {
     )
 }
 
-fn player(s: &State, width: f32) -> El {
+fn player(s: &State, width: f32, window_h: f32) -> El {
     let t = tok::theme(s.settings.dark_mode);
     let height = width * jobs::PREVIEW_H as f32 / jobs::PREVIEW_W as f32;
     let mut screen = el()
@@ -958,14 +1201,18 @@ fn player(s: &State, width: f32) -> El {
     screen = screen
         .children(watermark_layer(s, width))
         .children(intro_layer(s, width));
+    for layer in layers::player_layers(s, width) {
+        screen = screen.child(layer);
+    }
     let clock = format!(
         "{} / {}",
-        fmt_time(s.editor.position),
-        fmt_time(s.duration())
+        fmt_time(s.editor.now()),
+        fmt_time(s.editor.total())
     );
     col()
         .w(width)
         .gap(10.0)
+        .children(layers::preview_tabs(s))
         .child(screen)
         .child(timeline(s, width))
         .child(
@@ -975,7 +1222,8 @@ fn player(s: &State, width: f32) -> El {
                 .justify_center()
                 .child(text(clock).font(type_::BODY.mono()).color(t.text)),
         )
-        .child(controls(s))
+        .child(controls(s, width))
+        .children(layers::lanes(s, width, (window_h * 0.34).clamp(90.0, 300.0)))
 }
 
 /// The time field and the "Insert current time" button next to it.
@@ -1171,11 +1419,16 @@ fn watermark_section(s: &State) -> El {
 fn section_tabs(s: &State) -> El {
     let dark_mode = s.settings.dark_mode;
     let tab = |key: &str, label: &str, glyph, section: Section| {
-        tab_button(key, label, glyph, s.editor.section == section, dark_mode)
-            .h(34.0)
-            .px(8.0)
-            .grow(1.0)
-            .on_press(move |s: &mut State| s.editor.section = section)
+        tile_button(
+            key,
+            label,
+            glyph,
+            s.editor.section == section,
+            dark_mode,
+            56.0,
+        )
+        .grow(1.0)
+        .on_press(move |s: &mut State| s.editor.section = section)
     };
     row()
         .w_full()
@@ -1192,33 +1445,31 @@ fn section_tabs(s: &State) -> El {
             &icons::STAMP,
             Section::Watermark,
         ))
+        .child(tab(
+            "section-timeline",
+            tr!("tab.timeline"),
+            &icons::LAYERS,
+            Section::Timeline,
+        ))
 }
 
-fn panel(s: &State) -> El {
+fn panel(s: &State, width: f32) -> El {
     let t = tok::theme(s.settings.dark_mode);
     let dark_mode = s.settings.dark_mode;
     let e = &s.editor;
     let title = e.video.as_ref().map_or(String::new(), |v| v.title.clone());
-    let action = match &e.export {
-        Some(_) => button("cancel", tr!("editor.cancel"), &icons::CANCEL, dark_mode)
-            .w_full()
-            .on_press(|s: &mut State| {
-                if let Some((_, cancel, _)) = &s.editor.export {
-                    cancel.store(true, Ordering::Relaxed);
-                }
-            }),
-        None => primary(
-            "export",
-            tr!("editor.create_clip"),
-            &icons::SCISSORS,
-            dark_mode,
-        )
+    // Cancelling is done in the progress pop-up.
+    let label = if e.timeline.is_empty() {
+        tr!("editor.create_clip")
+    } else {
+        tr!("timeline.export")
+    };
+    let action = primary("export", label, &icons::SCISSORS, dark_mode)
         .w_full()
         .h(42.0)
-        .on_press(State::export_clip),
-    };
-    let mut panel = card("panel", dark_mode)
-        .w(PANEL_W)
+        .on_press(State::export_clip);
+    let panel = card("panel", dark_mode)
+        .w(width)
         .child(
             text(title)
                 .font(type_::LABEL)
@@ -1231,35 +1482,9 @@ fn panel(s: &State) -> El {
         .child(match e.section {
             Section::Clip => clip_section(s),
             Section::Watermark => watermark_section(s),
+            Section::Timeline => layers::section(s),
         })
         .child(action);
-    if let Some((progress, _, started)) = &e.export {
-        let elapsed = started.elapsed().as_secs_f64();
-        let percent = progress * 100.0;
-        let remaining = if *progress > 0.001 && elapsed > 0.0 {
-            let rate = *progress as f64 / elapsed;
-            let secs = (1.0 - *progress as f64) / rate.max(0.001);
-            Some(fmt_time(secs.max(0.0)))
-        } else {
-            None
-        };
-        let progress_text = match remaining {
-            Some(remaining) => trf!(
-                "editor.export_progress",
-                percent = percent as u32,
-                remaining = remaining
-            ),
-            None => trf!("editor.export_progress_start", percent = percent as u32),
-        };
-        panel = panel.child(
-            text(progress_text)
-                .font(type_::LABEL)
-                .color(t.text_secondary)
-                .w_full()
-                .truncate(),
-        );
-        panel = panel.child(progress_bar(*progress, PANEL_W - 32.0, dark_mode));
-    }
     // Side by side, so the panel is visible without scrolling even in the smallest window.
     panel.child(
         row()
@@ -1291,8 +1516,10 @@ fn panel(s: &State) -> El {
 }
 
 /// When no video is open: a drop zone and the videos in the videos folder.
-fn library(s: &State) -> El {
+fn library(s: &State, window_w: f32) -> El {
     let t = tok::theme(s.settings.dark_mode);
+    // The drop zone scales down on narrow windows.
+    let narrow = window_w < 640.0;
     let mut list = col().key("library").w_full().gap(6.0);
     for (index, path) in s.editor.library.iter().enumerate() {
         let name = path
@@ -1335,15 +1562,15 @@ fn library(s: &State) -> El {
         .grow(1.0)
         .min_h(0.0)
         .gap(14.0)
-        .padding(30.0)
+        .padding(if narrow { 16.0 } else { 30.0 })
         .radius(radius::MD)
         .border(2.0, t.separator)
         .border_dash(6.0, 6.0)
         .center()
-        .child(icon(&icons::ADD, 128.0).color(t.text_secondary))
+        .child(icon(&icons::ADD, if narrow { 72.0 } else { 128.0 }).color(t.text_secondary))
         .child(
             text(hint)
-                .font(tok::TextStyle::new(30.0, 600.0))
+                .font(tok::TextStyle::new(if narrow { 22.0 } else { 30.0 }, 600.0))
                 .color(t.text_secondary)
                 .align(Align::Center)
                 .w_full()
@@ -1371,26 +1598,47 @@ fn library(s: &State) -> El {
 
 pub fn view(s: &State, (window_w, window_h): (f32, f32)) -> El {
     if s.editor.video.is_none() {
-        return library(s);
+        return library(s, window_w);
     }
-    // The player width is capped by both window dimensions so the buttons don't fall outside.
-    let width = (window_w - PANEL_W - 48.0)
-        .min((window_h - 270.0) * 16.0 / 9.0)
-        .max(600.0);
-    row()
+    // The page adapts to the window: the panel narrows and the player fills the rest, and when
+    // the window is too narrow for both the panel moves under the player.
+    let available_w = (window_w - 32.0).max(240.0);
+    let side_by_side = available_w >= 760.0;
+    let panel_w = if side_by_side { PANEL_W } else { available_w };
+    let room_w = if side_by_side {
+        (available_w - panel_w - 16.0).max(200.0)
+    } else {
+        available_w
+    };
+    // Keep the controls in view by not letting the picture grow past the window height.
+    let by_height = ((window_h - 240.0).max(120.0)) * 16.0 / 9.0;
+    let width = room_w.min(by_height).max(200.0);
+    let body = if side_by_side {
+        row()
+            .key("editor-body")
+            .w_full()
+            .gap(16.0)
+            .justify_center()
+            .items_start()
+            .child(player(s, width, window_h))
+            .child(panel(s, panel_w))
+    } else {
+        col()
+            .key("editor-body")
+            .w_full()
+            .gap(16.0)
+            .child(row().w_full().justify_center().child(player(s, width, window_h)))
+            .child(panel(s, panel_w))
+    };
+    col()
         .key("editor-tab")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .gap(16.0)
-        .justify_center()
-        // Each column is as tall as its content, so nothing is cut off and the tab scrolls.
-        .items_start()
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
-        .child(player(s, width))
-        .child(panel(s))
+        .child(body)
 }
 
 pub fn demo(s: &mut State) {

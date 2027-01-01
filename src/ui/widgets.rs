@@ -1,7 +1,7 @@
 //! Shared components: icon button, text field, progress bar.
 
 use rune::tok::{self, radius, type_};
-use rune::{Color, Direction, El, Icon, TextEdit, col, el, icon, row, text, text_input};
+use rune::{Align, Color, Direction, El, Icon, TextEdit, col, el, icon, row, text, text_input};
 
 use super::State;
 
@@ -80,6 +80,44 @@ pub fn tab_button(
         false => (t.card, t.text_secondary),
     };
     content(base(key, label, fill).h(40.0).px(18.0), label, glyph, color)
+}
+
+/// A grid tile: the glyph above its label, so three or more can sit in equal columns.
+pub fn tile_button(
+    key: &str,
+    label: &str,
+    glyph: &'static Icon,
+    active: bool,
+    dark_mode: bool,
+    height: f32,
+) -> El {
+    let t = tok::theme(dark_mode);
+    let (fill, color) = match active {
+        true => (tok::accent(0, dark_mode), white()),
+        false => (t.control_off, t.text),
+    };
+    col()
+        .key(key.to_owned())
+        .role("button")
+        .label(label.to_owned())
+        .focusable(true)
+        .w_full()
+        .h(height)
+        .gap(4.0)
+        .padding(4.0)
+        .center()
+        .radius(radius::SM)
+        .fill(fill)
+        .press_scale(0.97)
+        .child(icon(glyph, 16.0).color(color))
+        .child(
+            text(label.to_owned())
+                .font(type_::LABEL)
+                .color(color)
+                .align(Align::Center)
+                .dir(Direction::Auto)
+                .wrap(),
+        )
 }
 
 pub fn field(

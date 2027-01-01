@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::preset::{OutputFormat, Quality, ScaleSize};
+use crate::convert::Encode;
 use crate::watermark::Overlay;
 
 /// seconds -> `HH:MM:SS`
@@ -48,6 +48,9 @@ pub fn parse_time(input: &str) -> Option<f64> {
 
 /// Extensions that the editor and library recognize.
 pub const VIDEO_EXTENSIONS: &[&str] = &["mp4", "mkv", "webm", "mov", "ts", "m4v", "flv", "avi"];
+
+/// Extensions offered when adding an audio track.
+pub const AUDIO_EXTENSIONS: &[&str] = &["mp3", "m4a", "aac", "wav", "ogg", "opus", "flac", "mka"];
 
 pub fn is_video_file(path: &Path) -> bool {
     path.extension()
@@ -214,110 +217,97 @@ pub fn fit_filter((width, height): (u32, u32)) -> String {
     )
 }
 
-/// Builds the ffmpeg arguments for one clip using default MP4 output.
+/// Builds the ffmpeg arguments for one clip.
 ///
 /// Inputs: the video is input 0, then the watermark (raw RGBA) if any, then the intro image
-/// if any. The filter graph rotates the picture, adds the watermark, then the intro image.
+/// if any. The filter graph rotates and resizes the picture, adds the overlays, then applies
+/// the frame rate and aspect settings.
 #[allow(clippy::too_many_arguments)]
-#[cfg_attr(not(test), allow(dead_code))]
-pub fn clip_args(
+pub fn render_args(
     stream: &Stream,
     start: f64,
     end: f64,
-    exact: bool,
     rotation: Rotation,
+    resize: Option<&str>,
     watermark: Option<&Overlay>,
     intro: Option<&Intro>,
+    encode: &Encode,
+    muxer: &str,
     out: &Path,
 ) -> Vec<String> {
-    let quality = if exact {
-        Quality::Balanced
-    } else {
-        Quality::FastCopy
-    };
-    clip_args_with_options(
-        stream,
-        start,
-        end,
-        OutputFormat::Mp4,
-        quality,
-        ScaleSize::Original,
-        rotation,
-        watermark,
-        intro,
-        out,
-    )
-}
-
-/// Builds the ffmpeg arguments for one clip with explicit container, quality, and scaling.
-#[allow(clippy::too_many_arguments)]
-pub fn clip_args_with_options(
-    stream: &Stream,
-    start: f64,
-    end: f64,
-    format: OutputFormat,
-    quality: Quality,
-    scale: ScaleSize,
-    rotation: Rotation,
-    watermark: Option<&Overlay>,
-    intro: Option<&Intro>,
-    out: &Path,
-) -> Vec<String> {
-    // Anything that touches the picture requires re-encoding.
-    let filter = build_filter(rotation, scale, watermark, intro);
-    let reencode = !quality.is_copy() || !filter.is_empty();
-    let effective_quality = if reencode && quality.is_copy() {
-        Quality::Balanced
-    } else {
-        quality
-    };
     let mut args: Vec<String> = ["-hide_banner", "-loglevel", "error", "-nostdin", "-y"]
         .map(String::from)
         .to_vec();
     args.extend(input_args(stream, start));
-    if let Some(overlay) = watermark {
+    let watermark = watermark.filter(|_| encode.has_video);
+    let intro = intro.filter(|_| encode.has_video);
+    let mut next = 1;
+    let watermark = watermark.map(|overlay| {
         args.extend(overlay_input_args(overlay.size()));
         args.extend([
             "-i".to_string(),
             overlay.file().to_string_lossy().into_owned(),
         ]);
-    }
-    if let Some(intro) = intro {
+        next += 1;
+        (overlay, next - 1)
+    });
+    let intro = intro.map(|intro| {
         args.extend(["-i".to_string(), intro.image.to_string_lossy().into_owned()]);
-    }
+        (intro, next)
+    });
     // `-map` belongs to the output, so it must come after every input.
-    let video = if filter.is_empty() {
-        "0:v:0"
+    if encode.has_video {
+        let resize = encode.resize.as_deref().or(resize);
+        let touched = !encode.copy
+            && (rotation != Rotation::None
+                || resize.is_some()
+                || watermark.is_some()
+                || intro.is_some()
+                || !encode.finish.is_empty()
+                || encode.pix_fmt != "yuv420p");
+        // Every re-encode goes through the graph, which also evens out odd sizes.
+        if touched || !encode.copy {
+            let graph = picture_chain(
+                "0:v:0",
+                rotation.filter(),
+                resize,
+                watermark,
+                intro,
+                &encode.finish,
+                encode.pix_fmt,
+            );
+            args.extend(["-filter_complex".into(), graph, "-map".into(), "[v]".into()]);
+        } else {
+            args.extend(["-map".into(), "0:v:0".into()]);
+        }
     } else {
-        args.extend(["-filter_complex".into(), filter]);
-        "[v]"
-    };
-    args.extend(["-map", video, "-map", "0:a:0?"].map(String::from));
+        args.push("-vn".into());
+    }
+    if encode.has_audio {
+        args.extend(["-map", "0:a:0?"].map(String::from));
+        if let Some(filter) = encode.audio_filter {
+            args.extend(["-af".into(), filter.into()]);
+        }
+    }
     args.extend(["-t".into(), format!("{:.3}", end - start)]);
-    args.extend(
-        effective_quality
-            .encode_args()
-            .iter()
-            .map(|s| s.to_string()),
-    );
-    args.extend(
-        [
-            "-movflags",
-            "+faststart",
-            "-f",
-            format.muxer(),
-            "-progress",
-            "pipe:1",
-            "-nostats",
-        ]
-        .map(String::from),
-    );
+    args.extend(encode.args.iter().cloned());
+    args.extend(output_args(muxer, out));
+    args
+}
+
+/// The container, the progress reports and the output file.
+pub fn output_args(muxer: &str, out: &Path) -> Vec<String> {
+    let mut args = Vec::new();
+    if matches!(muxer, "mp4" | "mov" | "ipod") {
+        args.extend(["-movflags", "+faststart"].map(String::from));
+    }
+    args.extend(["-f", muxer, "-progress", "pipe:1", "-nostats"].map(String::from));
     args.push(out.to_string_lossy().into_owned());
     args
 }
 
 /// The watermark rawvideo input (RGBA), matching Overlay::args but without the filter.
-fn overlay_input_args(size: (u32, u32)) -> Vec<String> {
+pub fn overlay_input_args(size: (u32, u32)) -> Vec<String> {
     let (width, height) = size;
     [
         "-f",
@@ -331,34 +321,36 @@ fn overlay_input_args(size: (u32, u32)) -> Vec<String> {
     .to_vec()
 }
 
-/// The filter graph: rotation, then scaling, then watermark, then the intro image at the start.
-/// Empty when nothing touches the picture.
-fn build_filter(
-    rotation: Rotation,
-    scale: ScaleSize,
-    watermark: Option<&Overlay>,
-    intro: Option<&Intro>,
+/// The filter graph from `[input]` to `[v]`: rotation, resize, watermark, the intro image at
+/// the start, then the finishing steps. Each overlay comes with its input number.
+pub fn picture_chain(
+    input: &str,
+    rotate: Option<&str>,
+    resize: Option<&str>,
+    watermark: Option<(&Overlay, usize)>,
+    intro: Option<(&Intro, usize)>,
+    finish: &[String],
+    pix_fmt: &str,
 ) -> String {
     let mut steps = Vec::new();
-    let mut label = "0:v:0";
-    if let Some(rotate) = rotation.filter() {
+    let mut label = input;
+    if let Some(rotate) = rotate {
         steps.push(format!("[{label}]{rotate}[rotated]"));
         label = "rotated";
     }
-    if let Some(scale_filter) = scale.filter() {
-        steps.push(format!("[{label}]{scale_filter}[scaled]"));
+    if let Some(resize) = resize {
+        steps.push(format!("[{label}]{resize}[scaled]"));
         label = "scaled";
     }
-    if let Some(overlay) = watermark {
+    if let Some((overlay, index)) = watermark {
         // Quoted: a moving watermark's expressions contain commas.
         steps.push(format!(
-            "[{label}][1:v]overlay=x='{}':y='{}'[marked]",
+            "[{label}][{index}:v]overlay=x='{}':y='{}'[marked]",
             overlay.x, overlay.y
         ));
         label = "marked";
     }
-    if let Some(intro) = intro {
-        let index = if watermark.is_some() { 2 } else { 1 };
+    if let Some((intro, index)) = intro {
         steps.push(format!("[{index}:v]{}[image]", fit_filter(intro.size)));
         steps.push(format!(
             "[{label}][image]overlay=enable='lt(t,{:.3})'[introduced]",
@@ -366,14 +358,14 @@ fn build_filter(
         ));
         label = "introduced";
     }
-    if steps.is_empty() {
-        return String::new();
+    // 4:2:0 and 4:2:2 need even dimensions; an odd size is cropped down by a pixel.
+    let mut last = format!("[{label}]crop=trunc(iw/2)*2:trunc(ih/2)*2");
+    for step in finish {
+        last.push(',');
+        last.push_str(step);
     }
-    // libx264 (yuv420p) needs even dimensions; a video with an odd width or height is
-    // cropped down by a pixel instead of failing.
-    steps.push(format!(
-        "[{label}]crop=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p[v]"
-    ));
+    last.push_str(&format!(",format={pix_fmt}[v]"));
+    steps.push(last);
     steps.join(";")
 }
 
@@ -425,14 +417,26 @@ mod tests {
             url: "https://x/a.m3u8".into(),
             headers: vec![],
         };
-        let args = clip_args(
+        let copy = Encode {
+            args: vec!["-c".into(), "copy".into()],
+            copy: true,
+            has_video: true,
+            has_audio: true,
+            resize: None,
+            finish: vec![],
+            pix_fmt: "yuv420p",
+            audio_filter: None,
+        };
+        let args = render_args(
             &stream,
             10.0,
             25.0,
-            false,
             Rotation::None,
             None,
             None,
+            None,
+            &copy,
+            "mp4",
             Path::new("o.part"),
         );
         let line = args.join(" ");
@@ -450,15 +454,19 @@ mod tests {
     /// Any re-encode normalizes odd width or height before yuv420p, or libx264 refuses.
     #[test]
     fn reencodes_crop_odd_sizes_to_even() {
-        let filter = build_filter(Rotation::Clockwise90, ScaleSize::P720, None, None);
+        let filter = picture_chain(
+            "0:v:0",
+            Rotation::Clockwise90.filter(),
+            Some("scale=-2:'min(720,ih)'"),
+            None,
+            None,
+            &[],
+            "yuv420p",
+        );
         assert_eq!(
             filter,
             "[0:v:0]transpose=1[rotated];[rotated]scale=-2:'min(720,ih)'[scaled];\
              [scaled]crop=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p[v]"
-        );
-        assert_eq!(
-            build_filter(Rotation::None, ScaleSize::Original, None, None),
-            ""
         );
     }
 }

@@ -416,7 +416,7 @@ impl Watermark {
 /// A raw frame from ffmpeg.
 fn render_frame(args: &[&str], pixel_format: &str) -> Result<Vec<u8>, String> {
     let bin = tool("FFMPEG", "ffmpeg");
-    let out = std::process::Command::new(&bin)
+    let out = crate::proc::command(&bin)
         .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
         .args(args)
         .args([

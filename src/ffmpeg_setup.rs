@@ -5,7 +5,7 @@
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -156,7 +156,7 @@ pub fn check(
 
 /// Whether there is no such program at all.
 fn is_absent(command: &Path) -> bool {
-    Command::new(command)
+    crate::proc::command(command)
         .arg("-version")
         .stdin(Stdio::null())
         .output()
@@ -205,7 +205,7 @@ fn unpack(package: &Path, into: &Path, mut progress: impl FnMut(f32)) -> Result<
         Some(root) if cfg!(windows) => PathBuf::from(root).join("System32").join("tar.exe"),
         _ => PathBuf::from("tar"),
     };
-    let mut child = Command::new(tar)
+    let mut child = crate::proc::command(tar)
         .args(["-xzf", "-", "-C"])
         .arg(into)
         .stdin(Stdio::piped())
@@ -330,7 +330,7 @@ fn verify(commands: &[PathBuf; 3], mut progress: impl FnMut(f32)) -> Result<(), 
     ];
     for (done, (index, argument, needed)) in checks.into_iter().enumerate() {
         let name = PROGRAMS[index];
-        let out = Command::new(&commands[index])
+        let out = crate::proc::command(&commands[index])
             .args(["-hide_banner", argument])
             .stdin(Stdio::null())
             .output()
@@ -588,7 +588,7 @@ where
 }
 
 fn command_exists(name: &str) -> bool {
-    Command::new(name)
+    crate::proc::command(name)
         .arg("--version")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -598,7 +598,7 @@ fn command_exists(name: &str) -> bool {
 }
 
 fn run_package_manager(plan: &PackageManagerPlan) -> Result<(), String> {
-    let status = Command::new(&plan.program)
+    let status = crate::proc::command(&plan.program)
         .args(&plan.args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -678,6 +678,7 @@ pub fn auto_install(
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
 
     #[test]
     fn tells_installed_from_missing_and_defective() {

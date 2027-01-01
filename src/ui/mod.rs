@@ -5,6 +5,7 @@ mod checklist_modal;
 mod dropdown;
 mod editor;
 mod notices;
+mod progress_modal;
 mod settings_tab;
 mod widgets;
 
@@ -79,6 +80,11 @@ impl State {
             ffmpeg_prompt_open: false,
             ffmpeg_prompt_dismissed: false,
         }
+    }
+
+    /// While true, the progress pop-up covers the window.
+    pub fn is_rendering(&self) -> bool {
+        self.editor.is_exporting() || self.batch.is_exporting()
     }
 
     pub fn started(&mut self) {
@@ -215,7 +221,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .dir(s.settings.language.direction())
         // Dragging and dropping a video file onto the window
         .on_drop_files(|s: &mut State, paths, _| {
-            if s.update.is_none() && s.checklist.is_none() && !s.ffmpeg_prompt_open {
+            if s.update.is_none()
+                && s.checklist.is_none()
+                && !s.ffmpeg_prompt_open
+                && !s.is_rendering()
+            {
                 if s.tab == Tab::Batch {
                     s.add_batch_files(paths);
                 } else {
@@ -230,6 +240,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 && s.update.is_none()
                 && s.checklist.is_none()
                 && !s.ffmpeg_prompt_open
+                && !s.is_rendering()
                 && s.editor.is_open()
                 && on_key(s, ev, tx)
         })
@@ -238,6 +249,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(body)
         .children(dropdown::overlay(s))
         .children(checklist_modal::view(s))
+        .children(progress_modal::view(s))
         .children(notices::toast(s))
         .children(notices::ffmpeg_dialog(s))
         .children(notices::update_dialog(s))
@@ -250,12 +262,18 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         || s.update.is_some()
         || s.checklist.is_some()
         || s.ffmpeg_prompt_open
+        || s.is_rendering()
         || tx.text_focused()
     {
         return false;
     }
     if ev.mods.cmd || ev.mods.alt {
         return false;
+    }
+    if let Key::Text(k) = &ev.key
+        && s.timeline_key(k, ev.mods.shift)
+    {
+        return true;
     }
     let jump = if ev.mods.shift { 30.0 } else { 5.0 };
     match &ev.key {

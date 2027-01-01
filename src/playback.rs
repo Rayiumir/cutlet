@@ -4,15 +4,17 @@
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::path::PathBuf;
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use rune::Pixels;
 
-use crate::jobs::{PREVIEW_H, PREVIEW_W, last_line, spawn_error, tool};
+use crate::jobs::{PREVIEW_H, PREVIEW_W, last_line, preview_pad, spawn_error, tool};
 use crate::logic::{self, Rotation, Stream};
+use crate::timeline::{Render, Timeline};
 
 const FPS: u32 = 30;
 /// ffmpeg's message when the audio output has no streams.
@@ -61,11 +63,25 @@ impl Drop for Playback {
 }
 
 pub struct Request {
-    pub stream: Stream,
+    pub source: Source,
     pub from: f64,
     /// `None` means until the end of the video.
     pub length: Option<f64>,
-    pub rotation: Rotation,
+}
+
+pub enum Source {
+    Video {
+        stream: Stream,
+        rotation: Rotation,
+    },
+    /// The composed layers.
+    Timeline {
+        timeline: Timeline,
+        canvas: (u32, u32),
+        rotation: Rotation,
+        /// The open video, which the rotation applies to.
+        source: Option<PathBuf>,
+    },
 }
 
 /// `on_time` provides the video's current time. `on_end` is called only when playback itself
@@ -100,27 +116,54 @@ fn run(
     with_audio: bool,
 ) -> Result<(), String> {
     let bin = tool("FFMPEG", "ffmpeg");
-    let mut cmd = Command::new(&bin);
-    cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin"])
-        .args(["-rw_timeout", "20000000"])
-        .args(logic::input_args(&request.stream, request.from));
+    let mut cmd = crate::proc::command(&bin);
+    cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin"]);
     let length = request.length.map(|l| format!("{l:.3}"));
     let limit = |cmd: &mut std::process::Command| {
         if let Some(length) = &length {
             cmd.args(["-t", length]);
         }
     };
-    let rotate = request
-        .rotation
-        .filter()
-        .map(|f| format!("{f},"))
-        .unwrap_or_default();
-    let scale = format!(
-        "{rotate}fps={FPS},scale={PREVIEW_W}:{PREVIEW_H}:force_original_aspect_ratio=decrease,\
-         pad={PREVIEW_W}:{PREVIEW_H}:(ow-iw)/2:(oh-ih)/2"
-    );
+    // The picture and sound outputs: what to map and how to filter it.
+    let (picture, sound): (Vec<String>, [&str; 2]) = match &request.source {
+        Source::Video { stream, rotation } => {
+            cmd.args(["-rw_timeout", "20000000"])
+                .args(logic::input_args(stream, request.from));
+            let rotate = rotation
+                .filter()
+                .map(|f| format!("{f},"))
+                .unwrap_or_default();
+            let scale = format!(
+                "{rotate}fps={FPS},scale={PREVIEW_W}:{PREVIEW_H}:\
+                 force_original_aspect_ratio=decrease,{}",
+                preview_pad()
+            );
+            let picture = ["-map", "0:v:0", "-vf", &scale].map(String::from);
+            (picture.to_vec(), ["-map", "0:a:0?"])
+        }
+        Source::Timeline {
+            timeline,
+            canvas,
+            rotation,
+            source,
+        } => {
+            let render = Render {
+                timeline,
+                canvas: *canvas,
+                fps: f64::from(FPS),
+                rotation: *rotation,
+                source: source.as_deref(),
+            };
+            let window = request.length.unwrap_or(timeline.duration() - request.from);
+            let mut graph = render.graph(request.from, window, true, with_audio);
+            graph.steps.push(format!("[vc]{}[v]", preview_pad()));
+            cmd.args(&graph.inputs)
+                .args(["-filter_complex", &graph.steps.join(";")]);
+            (vec!["-map".into(), "[v]".into()], ["-map", "[ac]"])
+        }
+    };
     limit(&mut cmd);
-    cmd.args(["-map", "0:v:0", "-vf", &scale])
+    cmd.args(picture)
         .args(["-pix_fmt", "rgba", "-f", "rawvideo", "pipe:1"]);
 
     let finished = Arc::new(AtomicBool::new(false));
@@ -133,7 +176,8 @@ fn run(
             .map_err(|e| trf!("playback.audio", e = e))?
             .port();
         limit(&mut cmd);
-        cmd.args(["-map", "0:a:0?", "-ac", "2", "-ar", "48000", "-f", "wav"])
+        cmd.args(sound)
+            .args(["-ac", "2", "-ar", "48000", "-f", "wav"])
             .arg(format!("tcp://127.0.0.1:{port}"));
         let (shared, finished) = (shared.clone(), finished.clone());
         audio = Some(std::thread::spawn(move || {
@@ -261,7 +305,7 @@ fn accept(shared: &Shared, listener: &TcpListener, finished: &AtomicBool) -> Opt
 }
 
 fn spawn_audio_player(shared: &Shared) -> Option<ChildStdin> {
-    let mut child = Command::new(tool("FFPLAY", "ffplay"))
+    let mut child = crate::proc::command(tool("FFPLAY", "ffplay"))
         .args(["-hide_banner", "-loglevel", "quiet", "-nodisp", "-autoexit"])
         .args(["-probesize", "4096", "-analyzeduration", "0"])
         .args(["-f", "wav", "-i", "pipe:0"])
@@ -309,13 +353,15 @@ mod tests {
             );
 
             let request = |length| Request {
-                stream: Stream {
-                    url: dir.join(name).to_string_lossy().into_owned(),
-                    headers: vec![],
+                source: Source::Video {
+                    stream: Stream {
+                        url: dir.join(name).to_string_lossy().into_owned(),
+                        headers: vec![],
+                    },
+                    rotation: Rotation::None,
                 },
                 from: 1.0,
                 length,
-                rotation: Rotation::None,
             };
             let (tx, rx) = mpsc::channel();
             let (time_tx, times) = mpsc::channel();

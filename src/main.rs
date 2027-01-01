@@ -1,19 +1,25 @@
 //! Cutlet: a simple offline video editor.
 
 #![forbid(unsafe_code)]
+// A windowed program: Windows must not open a console (or Windows Terminal) next to it.
+// Debug builds keep the console for error messages.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 // Before the others, so the `tr!` macros are visible everywhere.
 #[macro_use]
 mod i18n;
 
 mod checklist;
+mod convert;
 mod ffmpeg_setup;
 mod icons;
 mod jobs;
 mod logic;
 mod playback;
 mod preset;
+mod proc;
 mod settings;
+mod timeline;
 mod ui;
 mod update;
 mod watermark;
@@ -24,7 +30,7 @@ use crate::ui::State;
 
 fn main() {
     let mut spec = AppSpec::new("Cutlet", (1180.0, 740.0), || State::new(None), ui::view);
-    spec.min_size = Some((960.0, 680.0));
+    spec.min_size = Some((560.0, 560.0));
     spec.on_key = Some(ui::on_key);
     // Vazirmatn (OFL) is bundled with the app so Persian shapes correctly on any system.
     spec.fonts = &[

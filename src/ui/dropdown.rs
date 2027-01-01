@@ -3,6 +3,9 @@
 use rune::tok::{self, radius, type_};
 use rune::{Align, Direction, El, Side, col, el, icon, row, text};
 
+use crate::convert::{
+    AudioCodec, Channels, RateMode, SampleRate, SpeedPreset, VideoCodec, VideoProfile,
+};
 use crate::i18n::Lang;
 use crate::icons;
 use crate::logic::Rotation;
@@ -29,6 +32,13 @@ pub enum Menu {
     BatchQuality,
     BatchSize,
     BatchRotation,
+    VideoCodec,
+    AudioCodec,
+    VideoProfile,
+    SpeedPreset,
+    RateMode,
+    Channels,
+    SampleRate,
 }
 
 impl Menu {
@@ -47,6 +57,13 @@ impl Menu {
             Menu::BatchQuality => "menu-batch-quality",
             Menu::BatchSize => "menu-batch-size",
             Menu::BatchRotation => "menu-batch-rotation",
+            Menu::VideoCodec => "menu-video-codec",
+            Menu::AudioCodec => "menu-audio-codec",
+            Menu::VideoProfile => "menu-video-profile",
+            Menu::SpeedPreset => "menu-speed-preset",
+            Menu::RateMode => "menu-rate-mode",
+            Menu::Channels => "menu-channels",
+            Menu::SampleRate => "menu-sample-rate",
         }
     }
 
@@ -57,7 +74,14 @@ impl Menu {
             | Menu::BatchFormat
             | Menu::BatchQuality
             | Menu::BatchSize
-            | Menu::BatchRotation => 268.0,
+            | Menu::BatchRotation
+            | Menu::VideoCodec
+            | Menu::AudioCodec
+            | Menu::VideoProfile
+            | Menu::SpeedPreset
+            | Menu::RateMode
+            | Menu::Channels
+            | Menu::SampleRate => 268.0,
             _ => 248.0,
         }
     }
@@ -117,6 +141,28 @@ impl Menu {
                 .into_iter()
                 .map(|sz| sz.label().to_owned())
                 .collect(),
+            Menu::VideoCodec => VideoCodec::ALL
+                .iter()
+                .map(|v| v.label().to_owned())
+                .collect(),
+            Menu::AudioCodec => AudioCodec::ALL
+                .iter()
+                .map(|v| v.label().to_owned())
+                .collect(),
+            Menu::VideoProfile => VideoProfile::ALL
+                .iter()
+                .map(|v| v.label().to_owned())
+                .collect(),
+            Menu::SpeedPreset => SpeedPreset::MENU
+                .iter()
+                .map(|v| v.label().to_owned())
+                .collect(),
+            Menu::RateMode => owned(&[tr!("custom.rate_crf"), tr!("custom.rate_average")]),
+            Menu::Channels => Channels::ALL.iter().map(|v| v.label().to_owned()).collect(),
+            Menu::SampleRate => SampleRate::ALL
+                .iter()
+                .map(|v| v.label().to_owned())
+                .collect(),
         }
     }
 
@@ -155,6 +201,27 @@ impl Menu {
             Menu::BatchQuality => Quality::ALL.iter().position(|q| *q == s.batch.quality),
             Menu::BatchSize => ScaleSize::ALL.iter().position(|sz| *sz == s.batch.scale),
             Menu::BatchRotation => Rotation::ALL.iter().position(|r| *r == s.batch.rotation),
+            Menu::VideoCodec => VideoCodec::ALL
+                .iter()
+                .position(|v| *v == s.batch.form.video_codec),
+            Menu::AudioCodec => AudioCodec::ALL
+                .iter()
+                .position(|v| *v == s.batch.form.audio_codec),
+            Menu::VideoProfile => VideoProfile::ALL
+                .iter()
+                .position(|v| *v == s.batch.form.profile),
+            Menu::SpeedPreset => SpeedPreset::MENU
+                .iter()
+                .position(|v| *v == s.batch.form.speed),
+            Menu::RateMode => RateMode::ALL
+                .iter()
+                .position(|v| *v == s.batch.form.rate_mode),
+            Menu::Channels => Channels::ALL
+                .iter()
+                .position(|v| *v == s.batch.form.channels),
+            Menu::SampleRate => SampleRate::ALL
+                .iter()
+                .position(|v| *v == s.batch.form.sample_rate),
         };
         found.unwrap_or(0)
     }
@@ -212,6 +279,34 @@ impl Menu {
             }
             Menu::BatchRotation => {
                 s.batch.rotation = Rotation::ALL[index];
+                return;
+            }
+            Menu::VideoCodec => {
+                s.batch.form.video_codec = VideoCodec::ALL[index];
+                return;
+            }
+            Menu::AudioCodec => {
+                s.batch.form.audio_codec = AudioCodec::ALL[index];
+                return;
+            }
+            Menu::VideoProfile => {
+                s.batch.form.profile = VideoProfile::ALL[index];
+                return;
+            }
+            Menu::SpeedPreset => {
+                s.batch.form.speed = SpeedPreset::MENU[index];
+                return;
+            }
+            Menu::RateMode => {
+                s.batch.form.rate_mode = RateMode::ALL[index];
+                return;
+            }
+            Menu::Channels => {
+                s.batch.form.channels = Channels::ALL[index];
+                return;
+            }
+            Menu::SampleRate => {
+                s.batch.form.sample_rate = SampleRate::ALL[index];
                 return;
             }
         }

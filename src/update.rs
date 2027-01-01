@@ -4,7 +4,6 @@
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -229,7 +228,7 @@ pub fn install(file: &Path, kind: Install) -> Result<PathBuf, String> {
 
 /// The system asks for the administrator password; apt also installs new dependencies.
 fn install_deb(file: &Path) -> Result<(), String> {
-    let out = Command::new("pkexec")
+    let out = crate::proc::command("pkexec")
         .args(["apt-get", "install", "--yes"])
         .arg(file)
         .output()
@@ -248,7 +247,7 @@ fn install_deb(file: &Path) -> Result<(), String> {
 /// Mounts the DMG, copies `Cutlet.app` into /Applications, then detaches it.
 #[cfg(target_os = "macos")]
 fn install_dmg(file: &Path) -> Result<PathBuf, String> {
-    let attach = Command::new("hdiutil")
+    let attach = crate::proc::command("hdiutil")
         .args(["attach", "-nobrowse", "-noautoopen", "-plist"])
         .arg(file)
         .output()
@@ -274,7 +273,7 @@ fn install_dmg(file: &Path) -> Result<PathBuf, String> {
     let _ = std::fs::remove_dir_all(&dest);
     // Copy recursively, and detach the image however the copy ends.
     let result = copy_dir(&app, &dest).map_err(|e| trf!("update.could_not_install", e = e));
-    let _ = Command::new("hdiutil")
+    let _ = crate::proc::command("hdiutil")
         .args(["detach"])
         .arg(&mount)
         .status();
@@ -325,7 +324,7 @@ fn run_setup(setup: &Path, exe: &Path) -> Result<(), String> {
     let old = exe.with_extension("exe.old");
     let _ = fs::remove_file(&old);
     fs::rename(exe, &old).map_err(save_error)?;
-    let status = Command::new(setup)
+    let status = crate::proc::command(setup)
         .args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"])
         .status();
     let failed = match status {

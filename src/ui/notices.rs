@@ -117,7 +117,7 @@ impl State {
                 update::install(&file, kind)
             })
             .and_then(|program| {
-                std::process::Command::new(program)
+                crate::proc::command(program)
                     .spawn()
                     .map_err(|e| trf!("update.restart_by_hand", e = e))
             });

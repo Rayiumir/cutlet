@@ -17,7 +17,8 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 ; The in-app updater renames the running program itself before it starts this installer.
 CloseApplications=no
-UninstallDisplayIcon={app}\cutlet.exe
+SetupIconFile=cutlet.ico
+UninstallDisplayIcon={app}\cutlet.ico
 Compression=lzma2
 SolidCompression=yes
 OutputDir=..\..\dist
@@ -33,10 +34,11 @@ Source: "..\..\ffmpeg\cutlet-ffmpeg-windows-x86_64.tar.gz"; DestDir: "{app}\ffmp
 Source: "..\ffmpeg\out\NOTICE.txt"; DestDir: "{app}\ffmpeg\licenses"; Flags: ignoreversion
 Source: "..\ffmpeg\out\licenses\*"; DestDir: "{app}\ffmpeg\licenses"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "cutlet.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\Cutlet"; Filename: "{app}\cutlet.exe"
-Name: "{autodesktop}\Cutlet"; Filename: "{app}\cutlet.exe"; Tasks: desktopicon
+Name: "{autoprograms}\Cutlet"; Filename: "{app}\cutlet.exe"; IconFilename: "{app}\cutlet.ico"
+Name: "{autodesktop}\Cutlet"; Filename: "{app}\cutlet.exe"; IconFilename: "{app}\cutlet.ico"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\cutlet.exe"; Description: "{cm:LaunchProgram,Cutlet}"; Flags: nowait postinstall skipifsilent

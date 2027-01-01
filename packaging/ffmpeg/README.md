@@ -15,7 +15,8 @@ To do the same locally on macOS, set `FFMPEG_TARGET_ARCH=arm64` when invoking `b
 ## What is in it
 
 - All of FFmpeg's decoders, demuxers and parsers, plus dav1d for AV1, so any input video opens.
-- Only the encoders (H.264, AAC, raw), muxers (MP4, MOV, WAV, raw), filters and protocols
+- Only the encoders (H.264, H.265, H.266, VP9, MPEG-4, AAC, Opus, Vorbis, MP3, raw), muxers
+  (MP4, MOV, MKV, WebM, AVI, MP3, M4A, Ogg, Opus, WAV, raw), filters and protocols
   (`file`, `pipe`, `tcp`) that Cutlet uses.
 - Nothing picked up from the build machine (`--disable-autodetect`).
 
@@ -27,6 +28,10 @@ If the app starts using a new filter, format or codec, add it to the lists in `b
 |------|---------|
 | FFmpeg | LGPL-2.1-or-later; GPL-2.0-or-later when built with x264, as here |
 | x264 | GPL-2.0-or-later |
+| x265 | GPL-2.0-or-later |
+| libvpx, Ogg, Vorbis, Opus | BSD-3-Clause |
+| VVenC | BSD-3-Clause-Clear |
+| LAME | LGPL-2.0-or-later |
 | dav1d | BSD-2-Clause |
 | FreeType | FreeType License (or GPL-2.0) |
 | HarfBuzz | MIT |

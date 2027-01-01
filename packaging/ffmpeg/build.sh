@@ -16,6 +16,10 @@ set -euo pipefail
 
 # name | repository | commit | release
 SOURCES="
+
+# LAME (MP3) has no official git repository: it comes from its release archive.
+LAME_URL="https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz"
+LAME_SHA256="ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e"
 zlib      https://github.com/madler/zlib.git         51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf  v1.3.1
 x264      https://github.com/mirror/x264.git         c24e06c2e184345ceb33eb20a15d1024d9fd3497  stable-2024-09
 freetype  https://github.com/freetype/freetype.git   42608f77f20749dd6ddc9e0536788eaad70ea4b5  VER-2-13-3
@@ -23,6 +27,12 @@ fribidi   https://github.com/fribidi/fribidi.git     68162babff4f39c4e2dc164a5e8
 harfbuzz  https://github.com/harfbuzz/harfbuzz.git   3ef8709829a5884517ad91a97b32b9435b2f20d1  10.4.0
 dav1d     https://github.com/videolan/dav1d.git      42b2b24fb8819f1ed3643aa9cf2a62f03868e3aa  1.5.1
 sdl       https://github.com/libsdl-org/SDL.git      5d249570393f7a37e037abf22cd6012a4cc56a71  release-2.32.10
+x265      https://github.com/videolan/x265.git       419182243fb2e2dfbe91dfc45a51778cf704f849  3.4
+libvpx    https://github.com/webmproject/libvpx.git   d168454ecd099805c675d4a98c66f4891373302a  v1.15.2
+ogg       https://github.com/xiph/ogg.git             be05b13e98b048f0b5a0f5fa8ce514d56db5f822  v1.3.6
+vorbis    https://github.com/xiph/vorbis.git          0657aee69dec8508a0011f47f3b69d7538e9d262  v1.3.7
+opus      https://github.com/xiph/opus.git            ddbe48383984d56acd9e1ab6a090c54ca6b735a6  v1.5.2
+vvenc     https://github.com/fraunhoferhhi/vvenc.git  ca1af4a2bcfcf9cd9fea1bacb1f73037af253bda  v1.13.1
 ffmpeg    https://github.com/FFmpeg/FFmpeg.git       db69d06eeeab4f46da15030a80d539efb4503ca8  n7.1.1
 "
 
@@ -45,6 +55,14 @@ fetch() {
     fi
     test "$(git -C "$src/$name" rev-parse HEAD)" = "$commit"
   done <<<"$SOURCES"
+  if [ ! -f "$src/lame.tar.gz" ]; then
+    curl -fsSL --retry 3 -o "$src/lame.tar.gz.part" "$LAME_URL"
+    mv "$src/lame.tar.gz.part" "$src/lame.tar.gz"
+  fi
+  local sum
+  if command -v sha256sum >/dev/null; then sum="$(sha256sum "$src/lame.tar.gz")"
+  else sum="$(shasum -a 256 "$src/lame.tar.gz")"; fi
+  test "${sum%% *}" = "$LAME_SHA256" || { echo "lame.tar.gz: checksum mismatch" >&2; exit 1; }
 }
 
 if [ "${1:-}" = "--source" ]; then
@@ -57,6 +75,7 @@ if [ "${1:-}" = "--source" ]; then
     [ -n "$name" ] || continue
     git -C "$src/$name" archive --prefix="$name/" HEAD | tar -x -C "$stage"
   done <<<"$SOURCES"
+  cp "$src/lame.tar.gz" "$stage/"
   cp "$here/build.sh" "$here/smoke.sh" "$here/glibc-compat.c" "$here/README.md" "$stage/"
   tar -cJf "$out" -C "$work/source" cutlet-ffmpeg-source
   exit 0
@@ -330,21 +349,105 @@ if [ "$system" = Linux ] && [ -z "${ALLOW_SILENT:-}" ]; then
   done
 fi
 
+cmake_lib() {
+  local name="$1" source_dir="$2"
+  shift 2
+  rm -rf "$work/build/$name"
+  cmake -S "$source_dir" -B "$work/build/$name" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX="$deps" -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_PREFIX_PATH="$deps" \
+    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DBUILD_SHARED_LIBS=OFF \
+    ${cmake_cross[@]+"${cmake_cross[@]}"} "$@"
+  cmake --build "$work/build/$name" --parallel "$jobs"
+}
+
+echo "== ogg, vorbis, opus"
+cmake_lib ogg "$src/ogg" -DBUILD_TESTING=OFF -DINSTALL_DOCS=OFF
+cmake --install "$work/build/ogg"
+# CMake cross-compiles only look in the dependency folder when told where Ogg is.
+cmake_lib vorbis "$src/vorbis" -DOGG_INCLUDE_DIR="$deps/include" -DOGG_LIBRARY="$deps/lib/libogg.a"
+cmake --install "$work/build/vorbis"
+cmake_lib opus "$src/opus" -DOPUS_BUILD_PROGRAMS=OFF -DOPUS_BUILD_TESTING=OFF
+cmake --install "$work/build/opus"
+
+echo "== lame"
+rm -rf "$work/build/lame" && mkdir -p "$work/build/lame"
+tar -xzf "$src/lame.tar.gz" -C "$work/build/lame" --strip-components=1
+lame_host=()
+[ -z "$cross" ] || lame_host=(--host="${cross%-}")
+[ "$cross_darwin" != true ] || lame_host=(--host=arm-apple-darwin)
+(cd "$work/build/lame" &&
+  ./configure --prefix="$deps" --disable-shared --enable-static --disable-frontend \
+    --disable-gtktest ${lame_host[@]+"${lame_host[@]}"} &&
+  make -j"$jobs" install)
+
+echo "== libvpx (VP9)"
+vpx_target=()
+vpx_cross=""
+if [ -n "$exe" ]; then
+  vpx_target=(--target=x86_64-win64-gcc)
+  vpx_cross="$cross"
+elif [ "$cross_darwin" = true ]; then
+  vpx_target=(--target=arm64-darwin20-gcc)
+fi
+rm -rf "$work/build/libvpx" && mkdir -p "$work/build/libvpx"
+(cd "$work/build/libvpx" &&
+  CROSS="$vpx_cross" "$src/libvpx/configure" --prefix="$deps" --enable-static --disable-shared \
+    --enable-pic --enable-vp9-highbitdepth --disable-examples --disable-tools --disable-docs \
+    --disable-unit-tests ${vpx_target[@]+"${vpx_target[@]}"} &&
+  make -j"$jobs" install)
+
+echo "== x265"
+# Built from an export without .git, so that the version is read from x265Version.txt.
+x265_src="$work/build/x265-src"
+rm -rf "$x265_src" && mkdir -p "$x265_src"
+git -C "$src/x265" archive HEAD | tar -x -C "$x265_src"
+# Current CMake no longer accepts these old policy settings.
+sed -E '/cmake_policy\(SET CMP00(25|54) OLD\)/d' "$x265_src/source/CMakeLists.txt" \
+  >"$x265_src/source/CMakeLists.new"
+mv "$x265_src/source/CMakeLists.new" "$x265_src/source/CMakeLists.txt"
+x265_opts=(-DENABLE_SHARED=OFF -DENABLE_CLI=OFF)
+if [ "$cross_darwin" = true ]; then
+  x265_opts+=(-DCMAKE_SYSTEM_NAME=Darwin -DCMAKE_SYSTEM_PROCESSOR=arm64 -DENABLE_ASSEMBLY=OFF)
+elif [ "$system" = Darwin ] && [ "$(uname -m)" = arm64 ]; then
+  x265_opts+=(-DENABLE_ASSEMBLY=OFF)
+fi
+# A 10-bit library linked into the 8-bit one, for the High10 and High422 profiles.
+cmake_lib x265-10 "$x265_src/source" "${x265_opts[@]}" -DHIGH_BIT_DEPTH=ON -DEXPORT_C_API=OFF
+cp "$work/build/x265-10/libx265.a" "$deps/lib/libx265_main10.a"
+cmake_lib x265 "$x265_src/source" "${x265_opts[@]}" -DEXTRA_LIB="$deps/lib/libx265_main10.a" \
+  -DEXTRA_LINK_FLAGS="-L$deps/lib" -DLINKED_10BIT=ON
+cmake --install "$work/build/x265"
+if [ "$system" = Darwin ]; then
+  libtool -static -o "$deps/lib/libx265.a" "$work/build/x265/libx265.a" "$deps/lib/libx265_main10.a"
+else
+  printf 'create %s\naddlib %s\naddlib %s\nsave\nend\n' "$deps/lib/libx265.a" \
+    "$work/build/x265/libx265.a" "$deps/lib/libx265_main10.a" | "${cross}ar" -M
+fi
+
+echo "== vvenc (H.266)"
+cmake_lib vvenc "$src/vvenc" -DVVENC_LIBRARY_ONLY=ON -DVVENC_ENABLE_LINK_TIME_OPT=OFF \
+  -DVVENC_ENABLE_WERROR=OFF
+cmake --install "$work/build/vvenc"
+
 # What Cutlet asks of FFmpeg:
 #   read   any video (all built-in decoders and demuxers, plus dav1d for AV1) and images
-#   write  H.264 + AAC in MP4 (or copy the streams), raw frames and WAV for the preview
-#   filter rotate, scale, pad, watermark and intro overlay, text (Persian needs HarfBuzz
+#   write  H.264, H.265, H.266, VP9 and MPEG-4 video, AAC, Opus, Vorbis and MP3 sound, in the
+#          containers Cutlet offers (or copy the streams); raw frames and WAV for the preview
+#   filter rotate, scale, pad, join, mix, watermark and intro overlay, text (Persian needs HarfBuzz
 #          and FriBidi)
-encoders=libx264,aac,rawvideo,pcm_s16le,wrapped_avframe
-muxers=mp4,mov,rawvideo,wav,null
+encoders=libx264,libx265,libvpx_vp9,libvvenc,mpeg4,aac,libopus,libvorbis,libmp3lame
+encoders=$encoders,rawvideo,pcm_s16le,wrapped_avframe
+muxers=mp4,mov,matroska,webm,avi,mp3,ipod,ogg,opus,rawvideo,wav,null
 filters=aformat,anull,aresample,atempo,atrim,color,colorchannelmixer,crop,drawtext,format,fps
 filters=$filters,hflip,null,overlay,pad,rotate,scale,setpts,setsar,transpose,trim,vflip,vstack
+filters=$filters,amix,anullsink,anullsrc,apad,asetpts,concat,setdar,volume
 protocols=file,pipe,tcp
 
 configure=(
   --enable-gpl --enable-static --disable-shared --disable-autodetect --disable-doc --disable-debug --enable-small
   "$threads" --enable-network
-  --enable-zlib --enable-libx264 --enable-libfreetype --enable-libharfbuzz --enable-libfribidi
+  --enable-zlib --enable-libx264 --enable-libx265 --enable-libvpx --enable-libvvenc
+  --enable-libopus --enable-libvorbis --enable-libmp3lame --enable-libfreetype --enable-libharfbuzz --enable-libfribidi
   --enable-libdav1d --enable-sdl2
   --enable-ffmpeg --enable-ffprobe --enable-ffplay
   --disable-devices --disable-encoders --disable-muxers --disable-filters --disable-protocols
@@ -383,6 +486,13 @@ cp "$src/ffmpeg/COPYING.GPLv2" "$licences/GPL-2.0.txt"
 cp "$src/ffmpeg/COPYING.LGPLv2.1" "$licences/LGPL-2.1.txt"
 cp "$src/ffmpeg/LICENSE.md" "$licences/FFmpeg.md"
 cp "$src/x264/COPYING" "$licences/x264.txt"
+cp "$src/x265/COPYING" "$licences/x265.txt"
+cp "$src/libvpx/LICENSE" "$licences/libvpx.txt"
+cp "$src/ogg/COPYING" "$licences/Ogg.txt"
+cp "$src/vorbis/COPYING" "$licences/Vorbis.txt"
+cp "$src/opus/COPYING" "$licences/Opus.txt"
+cp "$src/vvenc/LICENSE.txt" "$licences/VVenC.txt"
+cp "$work/build/lame/COPYING" "$licences/LAME.txt"
 cp "$src/freetype/docs/FTL.TXT" "$licences/FreeType.txt"
 cp "$src/fribidi/COPYING" "$licences/FriBidi.txt"
 cp "$src/harfbuzz/COPYING" "$licences/HarfBuzz.txt"

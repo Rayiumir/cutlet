@@ -10,7 +10,12 @@ use rune::{
     Align, Direction, El, FileDialogOptions, ScrollSpec, TextEdit, Tx, col, icon, row, text,
 };
 
-use crate::checklist::{ExportPlan, PlannedItem, build_checklist, format_bytes, free_disk_space};
+use crate::checklist::{
+    CheckItem, CheckLevel, ExportPlan, PlannedItem, build_checklist, format_bytes, free_disk_space,
+};
+use crate::convert::{
+    self, AudioCodec, Channels, Custom, RateMode, SampleRate, SpeedPreset, VideoCodec, VideoProfile,
+};
 use crate::icons;
 use crate::jobs;
 use crate::logic::{Rotation, VIDEO_EXTENSIONS, fmt_time, is_video_file};
@@ -21,7 +26,7 @@ use crate::watermark::Kind;
 use super::checklist_modal::{ChecklistModal, ChecklistOrigin};
 use super::dropdown::{self, Menu};
 use super::widgets::{
-    button, card, error_color, field, icon_button, labelled, primary, progress_bar,
+    button, card, error_color, field, icon_button, labelled, ltr_field, primary, progress_bar,
 };
 use super::{State, Status, Tab};
 
@@ -57,7 +62,69 @@ pub struct BatchRun {
     pub started: Instant,
 }
 
+/// The "Customize" fields as they are on screen.
+#[derive(Default)]
+pub struct CustomForm {
+    pub video_codec: VideoCodec,
+    pub audio_codec: AudioCodec,
+    pub profile: VideoProfile,
+    pub speed: SpeedPreset,
+    pub rate_mode: RateMode,
+    pub channels: Channels,
+    pub sample_rate: SampleRate,
+    crf: TextEdit,
+    video_kbps: TextEdit,
+    resolution: TextEdit,
+    fps: TextEdit,
+    aspect: TextEdit,
+    audio_kbps: TextEdit,
+    params: TextEdit,
+}
+
+impl CustomForm {
+    fn custom(&self) -> Custom {
+        Custom {
+            video_codec: self.video_codec,
+            audio_codec: self.audio_codec,
+            profile: self.profile,
+            speed: self.speed,
+            rate_mode: self.rate_mode,
+            crf: self.crf.text.trim().into(),
+            video_kbps: self.video_kbps.text.trim().into(),
+            resolution: self.resolution.text.trim().into(),
+            fps: self.fps.text.trim().into(),
+            aspect: self.aspect.text.trim().into(),
+            audio_kbps: self.audio_kbps.text.trim().into(),
+            channels: self.channels,
+            sample_rate: self.sample_rate,
+            params: self.params.text.trim().into(),
+        }
+    }
+
+    fn load(c: &Custom) -> Self {
+        CustomForm {
+            video_codec: c.video_codec,
+            audio_codec: c.audio_codec,
+            profile: c.profile,
+            speed: c.speed,
+            rate_mode: c.rate_mode,
+            channels: c.channels,
+            sample_rate: c.sample_rate,
+            crf: TextEdit::new(c.crf.as_str()),
+            video_kbps: TextEdit::new(c.video_kbps.as_str()),
+            resolution: TextEdit::new(c.resolution.as_str()),
+            fps: TextEdit::new(c.fps.as_str()),
+            aspect: TextEdit::new(c.aspect.as_str()),
+            audio_kbps: TextEdit::new(c.audio_kbps.as_str()),
+            params: TextEdit::new(c.params.as_str()),
+        }
+    }
+}
+
 pub struct Batch {
+    /// Whether the "Customize" settings are in use.
+    pub customize: bool,
+    pub form: CustomForm,
     pub items: Vec<BatchItem>,
     next_id: u64,
     pub selected_preset_id: String,
@@ -76,6 +143,8 @@ impl Default for Batch {
     fn default() -> Self {
         let first = Preset::builtin_list().into_iter().next().unwrap();
         Batch {
+            customize: false,
+            form: CustomForm::default(),
             items: Vec::new(),
             next_id: 1,
             selected_preset_id: first.id,
@@ -96,6 +165,10 @@ impl Batch {
         self.run.is_some()
     }
 
+    fn custom(&self) -> Option<Custom> {
+        self.customize.then(|| self.form.custom())
+    }
+
     pub fn apply_preset(&mut self, preset: &Preset) {
         self.selected_preset_id = preset.id.clone();
         self.format = preset.format;
@@ -103,6 +176,12 @@ impl Batch {
         self.scale = preset.size;
         self.rotation = preset.rotation;
         self.apply_watermark = preset.apply_watermark;
+        self.customize = preset.custom.is_some();
+        self.form = preset
+            .custom
+            .as_ref()
+            .map(CustomForm::load)
+            .unwrap_or_default();
         if !preset.builtin {
             self.preset_name = TextEdit::new(preset.name.as_str());
         }
@@ -144,6 +223,7 @@ impl State {
             size: self.batch.scale,
             rotation: self.batch.rotation,
             apply_watermark: self.batch.apply_watermark,
+            custom: self.batch.custom(),
             builtin: false,
         };
         if let Some(existing) = self.settings.presets.iter_mut().find(|p| p.id == id) {
@@ -278,8 +358,11 @@ impl State {
         if self.editor.is_exporting() {
             return self.fail(tr!("app.export_busy"));
         }
-        let watermark_enabled =
-            self.batch.apply_watermark && self.settings.watermark.kind != Kind::None;
+        let format = self.batch.format;
+        let custom = self.batch.custom();
+        let watermark_enabled = !format.is_audio()
+            && self.batch.apply_watermark
+            && self.settings.watermark.kind != Kind::None;
         let watermark_error = if watermark_enabled {
             self.settings.watermark.validate().err()
         } else {
@@ -313,14 +396,44 @@ impl State {
             intro_enabled: false,
             intro_error: None,
             free_bytes: free_disk_space(&self.settings.clip_dir),
+            bitrate_bps: custom
+                .as_ref()
+                .and_then(|c| c.bitrate_bps(format.is_audio())),
         };
-        let checklist = build_checklist(&plan);
-        let settings_summary = format!(
-            "{} • {} • {}",
-            self.batch.format.label(),
-            self.batch.quality.label(),
-            self.batch.scale.label()
-        );
+        let mut checklist = build_checklist(&plan);
+        // Problems with the codecs show up here, before anything runs.
+        let touched = !format.is_audio()
+            && (watermark_enabled
+                || self.batch.scale != ScaleSize::Original
+                || self.batch.rotation != Rotation::None);
+        let problem = jobs::capabilities()
+            .and_then(|caps| {
+                let quality = self.batch.quality;
+                convert::plan(format, quality, custom.as_ref(), touched, None, &caps)
+                    .map_err(|e| jobs::describe(&e))
+            })
+            .err();
+        if let Some(message) = problem {
+            checklist.checks.push(CheckItem {
+                level: CheckLevel::Error,
+                message,
+            });
+        }
+        let settings_summary = match &custom {
+            Some(c) => format!(
+                "{} • {} • {} + {}",
+                format.label(),
+                tr!("custom.customize"),
+                c.video_codec.label(),
+                c.audio_codec.label()
+            ),
+            None => format!(
+                "{} • {} • {}",
+                format.label(),
+                self.batch.quality.label(),
+                self.batch.scale.label()
+            ),
+        };
         self.checklist = Some(ChecklistModal {
             origin: ChecklistOrigin::Batch,
             checklist,
@@ -364,9 +477,8 @@ impl State {
         let scale = self.batch.scale;
         let rotation = self.batch.rotation;
         let dir = self.settings.clip_dir.clone();
-        let watermark = self
-            .batch
-            .apply_watermark
+        let custom = self.batch.custom();
+        let watermark = (self.batch.apply_watermark && !format.is_audio())
             .then(|| self.settings.watermark.clone())
             .filter(|m| m.kind != Kind::None);
         let cancel = Arc::new(AtomicBool::new(false));
@@ -432,7 +544,11 @@ impl State {
 
                 let overlay = match (&watermark, size) {
                     (Some(mark), Some(src_size)) => {
-                        let out_size = scale.scaled_size(rotation.rotated_size(src_size));
+                        // A typed resolution wins over the size preset.
+                        let out_size = custom
+                            .as_ref()
+                            .and_then(Custom::resolution)
+                            .unwrap_or_else(|| scale.scaled_size(rotation.rotated_size(src_size)));
                         mark.overlay(out_size, &cache_dir())
                     }
                     (Some(_), None) => Err(tr!("watermark.no_size").into()),
@@ -454,6 +570,7 @@ impl State {
                     name,
                     watermark: overlay,
                     intro: None,
+                    custom: custom.clone(),
                 });
 
                 let mut shown = 0.0;
@@ -757,8 +874,26 @@ fn preset_panel(s: &State) -> El {
         .on_press(State::open_batch_checklist),
     };
 
+    let customize = button(
+        "batch-customize",
+        tr!("custom.customize"),
+        if s.batch.customize {
+            &icons::CHECK
+        } else {
+            &icons::SETTINGS
+        },
+        dark_mode,
+    )
+    .w_full()
+    .on_press(|s: &mut State| s.batch.customize = !s.batch.customize);
+
     let mut panel = card("batch-panel", dark_mode)
         .w(PANEL_W)
+        .h_full()
+        .min_h(0.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
         .child(labelled(
             tr!("batch.preset"),
             dropdown::trigger(s, Menu::BatchPreset),
@@ -786,7 +921,11 @@ fn preset_panel(s: &State) -> El {
             dark_mode,
         ))
         .child(wm_btn)
-        .child(action);
+        .child(customize);
+    if s.batch.customize {
+        panel = panel.child(custom_panel(s));
+    }
+    panel = panel.child(action);
 
     if let Some(run) = &s.batch.run {
         let elapsed = run.started.elapsed().as_secs_f64();
@@ -814,6 +953,86 @@ fn preset_panel(s: &State) -> El {
     }
 
     panel
+}
+
+fn custom_panel(s: &State) -> El {
+    let t = tok::theme(s.settings.dark_mode);
+    let dark_mode = s.settings.dark_mode;
+    let form = &s.batch.form;
+    let menu = |label: &str, menu| labelled(label, dropdown::trigger(s, menu), dark_mode);
+    let input = |label: &str,
+                 edit: &TextEdit,
+                 key: &str,
+                 hint: &str,
+                 get: fn(&mut State) -> &mut TextEdit| {
+        labelled(label, ltr_field(edit, key, hint, get, dark_mode), dark_mode)
+    };
+    let mut section = col().key("custom-section").w_full().gap(12.0);
+    if !s.batch.format.is_audio() {
+        section = section
+            .child(menu(tr!("custom.video_codec"), Menu::VideoCodec))
+            .child(menu(tr!("custom.profile"), Menu::VideoProfile))
+            .child(menu(tr!("custom.speed"), Menu::SpeedPreset))
+            .child(input(
+                tr!("custom.resolution"),
+                &form.resolution,
+                "custom-resolution",
+                "352x288",
+                |s| &mut s.batch.form.resolution,
+            ))
+            .child(input(
+                tr!("custom.fps"),
+                &form.fps,
+                "custom-fps",
+                "23.97",
+                |s| &mut s.batch.form.fps,
+            ))
+            .child(input(
+                tr!("custom.aspect"),
+                &form.aspect,
+                "custom-aspect",
+                "16:9",
+                |s| &mut s.batch.form.aspect,
+            ))
+            .child(menu(tr!("custom.rate_mode"), Menu::RateMode))
+            .child(match form.rate_mode {
+                RateMode::Crf => input(tr!("custom.crf"), &form.crf, "custom-crf", "23", |s| {
+                    &mut s.batch.form.crf
+                }),
+                RateMode::Average => input(
+                    tr!("custom.video_bitrate"),
+                    &form.video_kbps,
+                    "custom-video-kbps",
+                    "2500",
+                    |s| &mut s.batch.form.video_kbps,
+                ),
+            })
+            .child(input(
+                tr!("custom.params"),
+                &form.params,
+                "custom-params",
+                "ref=6:bframes=8:rc-lookahead=60",
+                |s| &mut s.batch.form.params,
+            ));
+    }
+    section
+        .child(menu(tr!("custom.audio_codec"), Menu::AudioCodec))
+        .child(input(
+            tr!("custom.audio_bitrate"),
+            &form.audio_kbps,
+            "custom-audio-kbps",
+            "128",
+            |s| &mut s.batch.form.audio_kbps,
+        ))
+        .child(menu(tr!("custom.channels"), Menu::Channels))
+        .child(menu(tr!("custom.sample_rate"), Menu::SampleRate))
+        .child(
+            text(tr!("custom.note"))
+                .font(type_::LABEL)
+                .color(t.text_secondary)
+                .w_full()
+                .wrap(),
+        )
 }
 
 pub fn view(s: &State) -> El {

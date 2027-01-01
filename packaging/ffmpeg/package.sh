@@ -17,7 +17,7 @@ case "$system" in
         set -euo pipefail
         export DEBIAN_FRONTEND=noninteractive
         apt-get update
-        apt-get install --yes --no-install-recommends ca-certificates git g++ make nasm cmake \
+        apt-get install --yes --no-install-recommends ca-certificates curl git g++ make nasm cmake \
           ninja-build pkg-config pipx python3-venv xz-utils libasound2-dev libpulse-dev
         pipx install meson==1.7.0
         export PATH="$HOME/.local/bin:$PATH"

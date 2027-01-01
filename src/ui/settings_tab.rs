@@ -93,7 +93,7 @@ impl State {
         } else {
             "xdg-open"
         };
-        match std::process::Command::new(opener).arg(target).spawn() {
+        match crate::proc::command(opener).arg(target).spawn() {
             Ok(mut child) => {
                 std::thread::spawn(move || child.wait());
             }

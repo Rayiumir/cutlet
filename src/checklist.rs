@@ -2,7 +2,6 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use crate::logic::{Rotation, sanitize_name};
 use crate::preset::{OutputFormat, Quality, ScaleSize};
@@ -51,6 +50,8 @@ pub struct ExportPlan {
     pub intro_enabled: bool,
     pub intro_error: Option<String>,
     pub free_bytes: Option<u64>,
+    /// Total output bits per second, when the settings fix it.
+    pub bitrate_bps: Option<f64>,
 }
 
 #[derive(Clone, Debug)]
@@ -149,13 +150,21 @@ pub fn build_checklist(plan: &ExportPlan) -> Checklist {
             missing_count += 1;
         }
         total_duration += item.duration.max(0.0);
-        estimated_bytes = estimated_bytes.saturating_add(estimate_item_bytes(
-            item,
-            item.source_duration,
-            plan.quality,
-            plan.scale,
-            reencodes,
-        ));
+        // A known bitrate (or sound only) says more than the size of the source.
+        let bps = plan
+            .bitrate_bps
+            .or_else(|| plan.format.is_audio().then_some(192_000.0));
+        let bytes = match bps {
+            Some(bps) => (item.duration.max(0.0) * bps / 8.0).round() as u64,
+            None => estimate_item_bytes(
+                item,
+                item.source_duration,
+                plan.quality,
+                plan.scale,
+                reencodes,
+            ),
+        };
+        estimated_bytes = estimated_bytes.saturating_add(bytes);
     }
 
     let required_bytes = ((estimated_bytes as f64) * SPACE_MARGIN).ceil() as u64;
@@ -294,7 +303,7 @@ pub fn free_disk_space(dir: &Path) -> Option<u64> {
     }
     #[cfg(unix)]
     {
-        let out = Command::new("df")
+        let out = crate::proc::command("df")
             .args(["-Pk"])
             .arg(existing)
             .output()
@@ -316,7 +325,7 @@ pub fn free_disk_space(dir: &Path) -> Option<u64> {
             return None;
         }
         let script = format!("(Get-PSDrive -Name '{drive}').Free");
-        let out = Command::new("powershell")
+        let out = crate::proc::command("powershell")
             .args(["-NoProfile", "-Command", &script])
             .output()
             .ok()?;
@@ -364,6 +373,7 @@ mod tests {
             intro_enabled: false,
             intro_error: None,
             free_bytes: Some(10 * 1024 * 1024),
+            bitrate_bps: None,
         };
         let list = build_checklist(&plan);
         assert!(list.items[1].duplicate_in_batch);
@@ -389,6 +399,7 @@ mod tests {
             intro_enabled: false,
             intro_error: None,
             free_bytes: Some(500 * 1024 * 1024),
+            bitrate_bps: None,
         };
         let list = build_checklist(&plan);
         assert!(!list.has_errors());
@@ -413,6 +424,7 @@ mod tests {
             intro_enabled: false,
             intro_error: None,
             free_bytes: Some(500 * 1024 * 1024),
+            bitrate_bps: None,
         };
         let list = build_checklist(&plan);
         assert!(list.items[0].exists_on_disk);

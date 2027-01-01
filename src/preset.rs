@@ -2,9 +2,12 @@
 
 use serde_json::{Value, json};
 
+use crate::convert::{
+    AudioCodec, Channels, Custom, RateMode, SampleRate, SpeedPreset, VideoCodec, VideoProfile,
+};
 use crate::logic::Rotation;
 
-/// Container format supported by Cutlet's built-in FFmpeg build.
+/// Output container. The last five hold sound only.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum OutputFormat {
     #[default]
@@ -13,15 +16,25 @@ pub enum OutputFormat {
     Mkv,
     Webm,
     Avi,
+    Mp3,
+    M4a,
+    Ogg,
+    Opus,
+    Mka,
 }
 
 impl OutputFormat {
-    pub const ALL: [OutputFormat; 5] = [
+    pub const ALL: [OutputFormat; 10] = [
         OutputFormat::Mp4,
         OutputFormat::Mov,
         OutputFormat::Mkv,
         OutputFormat::Webm,
         OutputFormat::Avi,
+        OutputFormat::Mp3,
+        OutputFormat::M4a,
+        OutputFormat::Ogg,
+        OutputFormat::Opus,
+        OutputFormat::Mka,
     ];
 
     pub fn id(self) -> &'static str {
@@ -31,6 +44,41 @@ impl OutputFormat {
             OutputFormat::Mkv => "mkv",
             OutputFormat::Webm => "webm",
             OutputFormat::Avi => "avi",
+            OutputFormat::Mp3 => "mp3",
+            OutputFormat::M4a => "m4a",
+            OutputFormat::Ogg => "ogg",
+            OutputFormat::Opus => "opus",
+            OutputFormat::Mka => "mka",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            OutputFormat::Mp4 => "MP4",
+            OutputFormat::Mov => "MOV",
+            OutputFormat::Mkv => "MKV",
+            OutputFormat::Webm => "WEBM",
+            OutputFormat::Avi => "AVI",
+            OutputFormat::Mp3 => "MP3 (audio)",
+            OutputFormat::M4a => "M4A (audio)",
+            OutputFormat::Ogg => "OGG (audio)",
+            OutputFormat::Opus => "OPUS (audio)",
+            OutputFormat::Mka => "MKA (audio)",
+        }
+    }
+
+    pub fn muxer(self) -> &'static str {
+        match self {
+            OutputFormat::Mp4 => "mp4",
+            OutputFormat::Mov => "mov",
+            OutputFormat::Mkv => "matroska",
+            OutputFormat::Webm => "webm",
+            OutputFormat::Avi => "avi",
+            OutputFormat::Mp3 => "mp3",
+            OutputFormat::M4a => "ipod",
+            OutputFormat::Ogg => "ogg",
+            OutputFormat::Opus => "opus",
+            OutputFormat::Mka => "matroska",
         }
     }
 
@@ -42,21 +90,15 @@ impl OutputFormat {
         self.id()
     }
 
-    pub fn muxer(self) -> &'static str {
-        match self {
-            OutputFormat::Mkv => "matroska",
-            _ => self.id(),
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            OutputFormat::Mp4 => "MP4",
-            OutputFormat::Mov => "MOV",
-            OutputFormat::Mkv => "MKV",
-            OutputFormat::Webm => "WEBM",
-            OutputFormat::Avi => "AVI",
-        }
+    pub fn is_audio(self) -> bool {
+        matches!(
+            self,
+            OutputFormat::Mp3
+                | OutputFormat::M4a
+                | OutputFormat::Ogg
+                | OutputFormat::Opus
+                | OutputFormat::Mka
+        )
     }
 }
 
@@ -93,25 +135,6 @@ impl Quality {
 
     pub fn is_copy(self) -> bool {
         matches!(self, Quality::FastCopy)
-    }
-
-    /// FFmpeg codec flags when re-encoding.
-    pub fn encode_args(self) -> &'static [&'static str] {
-        match self {
-            Quality::FastCopy => &["-c", "copy"],
-            Quality::High => &[
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-c:a", "aac", "-b:a",
-                "192k",
-            ],
-            Quality::Balanced => &[
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-c:a", "aac", "-b:a",
-                "160k",
-            ],
-            Quality::Compact => &[
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "28", "-c:a", "aac", "-b:a",
-                "128k",
-            ],
-        }
     }
 
     /// Approximate multiplier relative to the source bitrate when estimating output size.
@@ -247,6 +270,8 @@ pub struct Preset {
     pub size: ScaleSize,
     pub rotation: Rotation,
     pub apply_watermark: bool,
+    /// The "Customize" settings, if they are switched on.
+    pub custom: Option<Custom>,
     pub builtin: bool,
 }
 
@@ -261,6 +286,7 @@ impl Preset {
                 size: ScaleSize::Original,
                 rotation: Rotation::None,
                 apply_watermark: false,
+                custom: None,
                 builtin: true,
             },
             Preset {
@@ -271,6 +297,7 @@ impl Preset {
                 size: ScaleSize::P1080,
                 rotation: Rotation::None,
                 apply_watermark: false,
+                custom: None,
                 builtin: true,
             },
             Preset {
@@ -281,6 +308,7 @@ impl Preset {
                 size: ScaleSize::P720,
                 rotation: Rotation::None,
                 apply_watermark: false,
+                custom: None,
                 builtin: true,
             },
             Preset {
@@ -291,6 +319,18 @@ impl Preset {
                 size: ScaleSize::P480,
                 rotation: Rotation::None,
                 apply_watermark: false,
+                custom: None,
+                builtin: true,
+            },
+            Preset {
+                id: "builtin-mp3".into(),
+                name: tr!("preset.builtin_mp3").into(),
+                format: OutputFormat::Mp3,
+                quality: Quality::High,
+                size: ScaleSize::Original,
+                rotation: Rotation::None,
+                apply_watermark: false,
+                custom: None,
                 builtin: true,
             },
         ]
@@ -305,6 +345,7 @@ impl Preset {
             "size": self.size.id(),
             "rotation": rotation_id(self.rotation),
             "apply_watermark": self.apply_watermark,
+            "custom": self.custom.as_ref().map(custom_to_json),
         })
     }
 
@@ -345,8 +386,52 @@ impl Preset {
                 .get("apply_watermark")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
+            custom: value
+                .get("custom")
+                .filter(|v| v.as_object().is_some())
+                .map(custom_from_json),
             builtin: false,
         })
+    }
+}
+
+fn custom_to_json(c: &Custom) -> Value {
+    json!({
+        "video_codec": c.video_codec.id(),
+        "audio_codec": c.audio_codec.id(),
+        "profile": c.profile.id(),
+        "speed": c.speed.id(),
+        "rate_mode": c.rate_mode.id(),
+        "crf": c.crf,
+        "video_kbps": c.video_kbps,
+        "resolution": c.resolution,
+        "fps": c.fps,
+        "aspect": c.aspect,
+        "audio_kbps": c.audio_kbps,
+        "channels": c.channels.id(),
+        "sample_rate": c.sample_rate.id(),
+        "params": c.params,
+    })
+}
+
+/// Missing or unknown values stay at their default.
+fn custom_from_json(value: &Value) -> Custom {
+    let get = |key: &str| value.get(key).and_then(Value::as_str).unwrap_or_default();
+    Custom {
+        video_codec: VideoCodec::from_id(get("video_codec")).unwrap_or_default(),
+        audio_codec: AudioCodec::from_id(get("audio_codec")).unwrap_or_default(),
+        profile: VideoProfile::from_id(get("profile")).unwrap_or_default(),
+        speed: SpeedPreset::from_id(get("speed")).unwrap_or_default(),
+        rate_mode: RateMode::from_id(get("rate_mode")).unwrap_or_default(),
+        crf: get("crf").into(),
+        video_kbps: get("video_kbps").into(),
+        resolution: get("resolution").into(),
+        fps: get("fps").into(),
+        aspect: get("aspect").into(),
+        audio_kbps: get("audio_kbps").into(),
+        channels: Channels::from_id(get("channels")).unwrap_or_default(),
+        sample_rate: SampleRate::from_id(get("sample_rate")).unwrap_or_default(),
+        params: get("params").into(),
     }
 }
 
@@ -397,6 +482,11 @@ mod tests {
             size: ScaleSize::P720,
             rotation: Rotation::Clockwise90,
             apply_watermark: true,
+            custom: Some(Custom {
+                resolution: "352x288".into(),
+                speed: SpeedPreset::Slow,
+                ..Default::default()
+            }),
             builtin: false,
         };
         let parsed = Preset::from_json(&preset.to_json()).unwrap();

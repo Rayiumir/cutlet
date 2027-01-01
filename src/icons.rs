@@ -144,3 +144,51 @@ pub static LOGO: Icon = Icon::svg(
     "cutlet",
     r##"<svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg"><rect x="3" y="3" width="506" height="506" rx="113" fill="#F4F1EA" stroke="#E0DACD" stroke-width="6"/><path d="M168 128 L333 216 L168 282 Z" transform="translate(20 -8)" fill="#F26B1D" stroke="#F26B1D" stroke-width="20" stroke-linejoin="round"/><path d="M168 326 L380 241 L408 256 L168 384 Z" fill="#17181D" stroke="#17181D" stroke-width="20" stroke-linejoin="round"/></svg>"##,
 );
+
+pub static UP: Icon = Icon {
+    name: "chevron-up",
+    view: 24.0,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6" /></g>"##,
+};
+
+pub static UNDO: Icon = Icon {
+    name: "undo",
+    view: 24.0,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5" /> <path d="M4 9h11a5 5 0 0 1 0 10h-3" /></g>"##,
+};
+
+pub static COPY: Icon = Icon {
+    name: "copy",
+    view: 24.0,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2" /> <path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" /></g>"##,
+};
+
+pub static MERGE: Icon = Icon {
+    name: "merge",
+    view: 24.0,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h3l6 6-6 6H3" /> <path d="M12 12h9" /> <path d="m18 9 3 3-3 3" /></g>"##,
+};
+
+pub static MAGNET: Icon = Icon {
+    name: "magnet",
+    view: 24.0,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v9a6 6 0 0 0 12 0V3" /> <path d="M6 7h4" /> <path d="M14 7h4" /> <path d="M10 3v9a2 2 0 0 0 4 0V3" /></g>"##,
+};
+
+pub static ZOOM_IN: Icon = Icon {
+    name: "zoom-in",
+    view: 24.0,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7" /> <path d="m21 21-4-4" /> <path d="M8 11h6" /> <path d="M11 8v6" /></g>"##,
+};
+
+pub static ZOOM_OUT: Icon = Icon {
+    name: "zoom-out",
+    view: 24.0,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7" /> <path d="m21 21-4-4" /> <path d="M8 11h6" /></g>"##,
+};
+
+pub static MUSIC: Icon = Icon {
+    name: "music",
+    view: 24.0,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13" /> <circle cx="6" cy="18" r="3" /> <circle cx="18" cy="16" r="3" /></g>"##,
+};
