@@ -924,17 +924,16 @@ pub(super) fn player_layers(s: &State, width: f32) -> Vec<El> {
         let id = item.id;
         let aspect = layer_aspect(item, playhead);
         let (x, y, w, h) = layer_rect(item, aspect, canvas);
-        let (sx, sy, sw, sh) = (
-            left + x * scale,
-            top + y * scale,
-            w * scale,
-            h * scale,
-        );
+        let (sx, sy, sw, sh) = (left + x * scale, top + y * scale, w * scale, h * scale);
         let selected = e.selected == Some(id);
         let mut block = el()
             .key(format!("player-layer-{id}"))
             .role("button")
-            .label(format!("{} — {}", item.name, tr!("timeline.move_on_player")))
+            .label(format!(
+                "{} — {}",
+                item.name,
+                tr!("timeline.move_on_player")
+            ))
             .absolute(sx, sy)
             .size(sw, sh)
             .radius(3.0)
@@ -1082,9 +1081,13 @@ fn toolbar(s: &State, width: f32) -> El {
             |s| s.pan_layers(-0.5),
             view_w,
         ))
-        .child(tool("pan-on", tr!("timeline.later"), &icons::FWD1, |s| {
-            s.pan_layers(0.5)
-        }, view_w))
+        .child(tool(
+            "pan-on",
+            tr!("timeline.later"),
+            &icons::FWD1,
+            |s| s.pan_layers(0.5),
+            view_w,
+        ))
         .child(tool(
             "zoom-out",
             tr!("timeline.zoom_out"),
@@ -1104,13 +1107,7 @@ fn toolbar(s: &State, width: f32) -> El {
             .w_full()
             .gap(4.0)
             .child(edit)
-            .child(
-                row()
-                    .gap(gap)
-                    .center_y()
-                    .child(view)
-                    .child(snap),
-            )
+            .child(row().gap(gap).center_y().child(view).child(snap))
     } else {
         row()
             .w_full()
@@ -1185,7 +1182,14 @@ pub(super) fn lanes(s: &State, width: f32, max_h: f32) -> Option<El> {
     let last = (((scroll + view_h) / ROW_H).ceil() as usize + 1).min(count);
     let mut names = el().key("lane-names").w(names_w).h(view_h);
     let mut area = el().key("lanes").w(track_w).h(view_h);
-    for (index, item) in e.timeline.items.iter().enumerate().skip(first).take(last - first) {
+    for (index, item) in e
+        .timeline
+        .items
+        .iter()
+        .enumerate()
+        .skip(first)
+        .take(last - first)
+    {
         let id = item.id;
         let selected = e.selected == Some(id);
         let y = index as f32 * ROW_H - scroll;
@@ -1289,7 +1293,7 @@ pub(super) fn lanes(s: &State, width: f32, max_h: f32) -> Option<El> {
     let rows = if max_scroll > 0.0 || view_h < content_h {
         let step = ROW_H;
         let arrow = |key: &str, up: bool, glyph, delta: f32| {
-            let clickable = icon_button(
+            icon_button(
                 key,
                 if up {
                     tr!("timeline.layers_up")
@@ -1302,8 +1306,7 @@ pub(super) fn lanes(s: &State, width: f32, max_h: f32) -> Option<El> {
             .w(bar_w)
             .h(16.0)
             .px(0.0)
-            .on_press(move |s: &mut State| s.scroll_lanes(delta, view_h, content_h));
-            clickable
+            .on_press(move |s: &mut State| s.scroll_lanes(delta, view_h, content_h))
         };
         let arrows = view_h >= 76.0;
         let bar_h = if arrows { view_h - 36.0 } else { view_h }.max(20.0);
@@ -1346,7 +1349,12 @@ pub(super) fn lanes(s: &State, width: f32, max_h: f32) -> Option<El> {
         } else {
             bar = bar.child(track);
         }
-        row().w(width).gap(0.0).items_start().child(viewport).child(bar)
+        row()
+            .w(width)
+            .gap(0.0)
+            .items_start()
+            .child(viewport)
+            .child(bar)
     } else {
         row().w(width).items_start().child(viewport)
     };

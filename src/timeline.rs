@@ -340,7 +340,8 @@ impl Timeline {
                 Some(last)
                     if item.kind != Kind::Gif
                         && last.path == segment.path
-                        && (last.source_in + last.length * speed - segment.source_in).abs() < 1e-3 =>
+                        && (last.source_in + last.length * speed - segment.source_in).abs()
+                            < 1e-3 =>
                 {
                     last.length += segment.length;
                 }
@@ -541,9 +542,7 @@ impl Render<'_> {
                     let at = (layer_len - d).max(0.0);
                     sound_chain.push_str(&format!(",afade=t=out:st={at:.3}:d={d:.3}"));
                 }
-                sound_chain.push_str(&format!(
-                    ",asetpts=PTS-STARTPTS,adelay={delay}:all=1[s{i}]"
-                ));
+                sound_chain.push_str(&format!(",asetpts=PTS-STARTPTS,adelay={delay}:all=1[s{i}]"));
                 steps.push(sound_chain);
                 sounds.push_str(&format!("[s{i}]"));
                 sound_count += 1;
@@ -768,7 +767,7 @@ mod tests {
             rotation: Rotation::None,
             source: None,
         }
-        .graph(0.0, 4.0, true, true);
+        .graph(0.0, 7.0, true, true);
         let steps = graph.steps.join(";");
         assert!(steps.contains("eq=brightness=0.200:contrast=1.500:saturation=0.500"));
         assert!(steps.contains("hue=s=0") && steps.contains("gblur=sigma=3.00"));

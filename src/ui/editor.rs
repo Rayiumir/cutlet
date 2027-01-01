@@ -1223,7 +1223,11 @@ fn player(s: &State, width: f32, window_h: f32) -> El {
                 .child(text(clock).font(type_::BODY.mono()).color(t.text)),
         )
         .child(controls(s, width))
-        .children(layers::lanes(s, width, (window_h * 0.34).clamp(90.0, 300.0)))
+        .children(layers::lanes(
+            s,
+            width,
+            (window_h * 0.34).clamp(90.0, 300.0),
+        ))
 }
 
 /// The time field and the "Insert current time" button next to it.
@@ -1627,7 +1631,12 @@ pub fn view(s: &State, (window_w, window_h): (f32, f32)) -> El {
             .key("editor-body")
             .w_full()
             .gap(16.0)
-            .child(row().w_full().justify_center().child(player(s, width, window_h)))
+            .child(
+                row()
+                    .w_full()
+                    .justify_center()
+                    .child(player(s, width, window_h)),
+            )
             .child(panel(s, panel_w))
     };
     col()
