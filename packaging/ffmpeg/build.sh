@@ -14,12 +14,12 @@
 # The result is GPL-2.0-or-later, because it includes x264. See README.md in this folder.
 set -euo pipefail
 
-# name | repository | commit | release
-SOURCES="
-
 # LAME (MP3) has no official git repository: it comes from its release archive.
 LAME_URL="https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz"
 LAME_SHA256="ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e"
+
+# name | repository | commit | release
+SOURCES="
 zlib      https://github.com/madler/zlib.git         51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf  v1.3.1
 x264      https://github.com/mirror/x264.git         c24e06c2e184345ceb33eb20a15d1024d9fd3497  stable-2024-09
 freetype  https://github.com/freetype/freetype.git   42608f77f20749dd6ddc9e0536788eaad70ea4b5  VER-2-13-3
